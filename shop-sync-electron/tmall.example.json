@@ -1,0 +1,87 @@
+{
+  "homeUrl": "https://myseller.taobao.com/home.htm/QnworkbenchHome/",
+  "shopMarker": "[class*='ShopInfo_name__']",
+  "workbenchSession": true,
+  "accountMarker": ".user-area-pop-up-panel [class*='userName--'], .user-area-pop-up-panel [class*='accountExpertWrap--'] [class*='shopName--']",
+  "loginMarker": "#replace-with-login-or-verification",
+  "reports": {
+    "orders": {
+      "url": "https://myseller.taobao.com/home.htm/trade-platform/tp/sold",
+      "shopMarker": "[class*='shopName--']",
+      "dateLabel": "创建时间",
+      "startInput": "input[placeholder='起始日期']",
+      "endInput": "input[placeholder='结束日期']",
+      "timeSuffix": true,
+      "datePicker": {
+        "calendar": ".next-calendar-range",
+        "apply": ".next-range-picker-body button",
+        "timeInputs": "input[placeholder='HH:mm:ss' i]",
+        "endTimeMenu": ".next-range-picker-panel-time-end",
+        "timeToggle": ".next-range-picker-body button, .next-range-picker-body a"
+      },
+      "searchButton": "button[type='submit']",
+      "searchText": "搜索订单",
+      "exportButton": "#export-orders-btn",
+      "exportText": "批量导出",
+      "exportType": { "group": "body", "label": "宝贝销售明细报表" },
+      "exportFields": {
+        "group": ".next-dialog:has(input[type='checkbox'])",
+        "labels": ["子订单编号", "主订单编号", "订单状态", "订单创建时间", "订单付款时间", "买家实付金额", "商家编码", "购买数量"]
+      },
+      "confirmExport": "[role='dialog'] button, .next-dialog button",
+      "confirmText": "生成报表",
+      "acknowledgeExport": {
+        "button": "[role='dialog'] button, .next-dialog button",
+        "text": "确认",
+        "optional": true
+      },
+      "generated": {
+        "url": "https://qn.taobao.com/home.htm/trade-platform/tp/export-list",
+        "shopMarker": "[class*='shopName--']",
+        "rows": "[class*='order-export_order-block__']",
+        "timestamp": "[class*='order-export_order-time__']",
+        "downloadButton": "[class*='order-export_order-operation__'] button",
+        "emptyText": "目前没有已生成的报表",
+        "reloadWhileWaiting": true
+      }
+    },
+    "refunds": {
+      "url": "https://myseller.taobao.com/home.htm/trade-platform/refund-list",
+      "downloadHosts": ["tmall-epp.oss-cn-zhangjiakou.aliyuncs.com"],
+      "shopMarker": "[class*='shopName--']",
+      "startInput": "input[placeholder='起始日期']",
+      "endInput": "input[placeholder='结束日期']",
+      "timeSuffix": true,
+      "datePicker": {
+        "calendar": ".next-calendar-range",
+        "apply": ".next-range-picker-body button"
+      },
+      "searchButton": "button",
+      "searchText": "搜索售后单",
+      "exportButton": "#guide_export_link",
+      "exportFields": {
+        "group": "[class*='custom-export-field_custom-export-block__']",
+        "labels": ["退款编号", "退款状态", "退款总额", "订单编号", "退款申请时间", "退款完结时间"]
+      },
+      "confirmExport": "[class*='refund-list-export-dialog__'] button",
+      "confirmText": "生成报表",
+      "acknowledgeExport": {
+        "button": "[class*='order-export_careful-dialog__'] button",
+        "text": "确认"
+      },
+      "generated": {
+        "url": "https://myseller.taobao.com/home.htm/trade-platform/refund-list/export-list",
+        "shopMarker": "[class*='shopName--']",
+        "rows": "[class*='order-export_order-block__']",
+        "timestamp": "[class*='order-export_order-time__']",
+        "dateRange": "[class*='order-export_order-state__'] > div:first-child",
+        "downloadButton": "[class*='order-export_order-operation__'] button",
+        "reloadWhileWaiting": true
+      }
+    }
+  },
+  "columns": {
+    "orders": {},
+    "refunds": {}
+  }
+}

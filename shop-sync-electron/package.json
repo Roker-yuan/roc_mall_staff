@@ -1,0 +1,9 @@
+{
+  "name": "staffdeck-shop-sync-electron",
+  "version": "0.1.0",
+  "private": true,
+  "main": "entry.cjs",
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

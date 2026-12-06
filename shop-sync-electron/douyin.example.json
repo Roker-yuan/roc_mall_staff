@@ -1,0 +1,12 @@
+{
+  "platform": "douyin",
+  "origin": "https://fxg.jinritemai.com",
+  "homePath": "/ffa/ml/home",
+  "reports": {
+    "orders": { "path": "/ffa/morder/order/list", "paths": ["/ffa/morder/order/"], "title": "订单报表", "automatic": true },
+    "refunds": { "path": "/ffa/merchant-aftersale-workbench/aftersale/list", "paths": ["/ffa/merchant-aftersale-workbench/aftersale/"], "title": "售后报表", "automatic": true },
+    "douyin_product_list": { "origin": "https://compass.jinritemai.com", "path": "/shop/commodity/product-list", "paths": ["/shop/commodity/product-list"], "title": "全域数据商品列表", "automatic": true },
+    "douyin_alliance_orders": { "origin": "https://buyin.jinritemai.com", "path": "/dashboard/data/financial/list", "paths": ["/dashboard/data/financial/list", "/dashboard/data/financial/export-list"], "title": "联盟订单", "automatic": true },
+    "douyin_leader_data": { "origin": "https://buyin.jinritemai.com", "path": "/dashboard/data/financial/list", "paths": ["/dashboard/data/financial/list", "/dashboard/data/financial/export-list"], "title": "团长服务费", "automatic": true }
+  }
+}

@@ -1,0 +1,482 @@
+import re
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, update
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
+from app.db import get_session
+from app.db.models import User
+from app.paths import user_data_dir
+from app.security.permissions import require_tenant_admin
+from app.shop_sync.catalog import PlatformDefinition, platform_catalog
+from app.shop_sync.models import (
+    BindingState,
+    LoginState,
+    ReportKind,
+    RunState,
+    ShopBinding,
+    ShopConnection,
+    ShopPlatform,
+    ShopReport,
+    ShopRun,
+    TRANSACTION_REPORTS,
+    TmallShopSettings,
+    shop_name_key,
+)
+from app.shop_sync.protected_settings import ShopSecretError, protect_export_password
+from app.shop_sync.reports import artifact_path
+
+router = APIRouter(prefix="/api/enterprise/shop-sync", tags=["shop-sync"])
+ACTIVE_RUN = (
+    RunState.QUEUED, RunState.RUNNING, RunState.WAITING_LOGIN,
+    RunState.WAITING_EXPORT_PASSWORD, RunState.WAITING_PLATFORM_DOWNLOAD,
+)
+AdminUser = Annotated[User, Depends(require_tenant_admin)]
+ShopDatabase = Annotated[Session, Depends(get_session)]
+
+
+class LoginRequest(BaseModel):
+    shop_name: str = Field(min_length=1, max_length=160)
+    connection_id: str | None = None
+
+
+class OpenShopRequest(BaseModel):
+    connection_id: str = Field(min_length=1)
+
+
+class RunRequest(BaseModel):
+    start_date: date
+    end_date: date
+    connection_id: str | None = None
+    report_kind: ReportKind | None = None
+
+
+class ConnectionRead(BaseModel):
+    profile_id: str
+    platform: ShopPlatform
+    shop_name: str
+    login_state: LoginState
+    login_error: str | None
+    open_requested: bool
+    account_name: str | None
+
+
+class BindingRead(BaseModel):
+    id: str
+    platform: ShopPlatform
+    state: BindingState
+    shop_name: str | None
+    connection_id: str | None
+    error: str | None
+
+
+class TmallSettingsRead(BaseModel):
+    quick_accountant_export_password_configured: bool
+
+
+async def _export_password(request: Request) -> str | None:
+    try:
+        body = await request.json()
+    except (ValueError, UnicodeError):
+        body = None
+    if not isinstance(body, dict) or "quick_accountant_export_password" not in body:
+        raise HTTPException(422, "请填写快计师导出密码")
+    value = body["quick_accountant_export_password"]
+    if value is not None and (
+        not isinstance(value, str) or not re.fullmatch(r"(?=.*[a-zA-Z])(?=.*[0-9])[a-zA-Z0-9]{6,16}", value)
+    ):
+        raise HTTPException(422, "快计师导出密码应为 6–16 位，且包含字母和数字")
+    return value
+
+
+class ReportRead(BaseModel):
+    kind: ReportKind
+    row_count: int
+    extension: str
+
+
+class RunRead(BaseModel):
+    id: str
+    platform: ShopPlatform
+    connection_id: str
+    start_date: date
+    end_date: date
+    report_kind: ReportKind | None = None
+    status: RunState
+    created_at: datetime
+    error: str | None
+    reports: list[ReportRead]
+
+
+class RunHistoryRead(BaseModel):
+    items: list[RunRead]
+    total: int
+    active_run: RunRead | None = None
+    latest_run: RunRead | None = None
+
+
+def _read_run(db: Session, row: ShopRun) -> RunRead:
+    reports = db.exec(select(ShopReport).where(ShopReport.run_id == row.id)).all()
+    return RunRead(
+        id=row.id,
+        platform=row.platform,
+        connection_id=row.connection_id,
+        start_date=row.start_date,
+        end_date=row.end_date,
+        report_kind=row.report_kind,
+        status=row.status,
+        created_at=row.created_at,
+        error=row.error,
+        reports=[ReportRead.model_validate(report, from_attributes=True) for report in reports],
+    )
+
+
+def _lock_connection(
+    db: Session, tenant_id: str, *, platform: ShopPlatform = ShopPlatform.TMALL,
+    connection_id: str | None = None, shop_key: str | None = None,
+) -> ShopConnection | None:
+    # Serialize changes to this store's queue, including simultaneous manual submissions.
+    condition = [ShopConnection.tenant_id == tenant_id, ShopConnection.platform == platform]
+    if connection_id:
+        condition.append(ShopConnection.profile_id == connection_id)
+    if shop_key:
+        condition.append(ShopConnection.shop_key == shop_key)
+    db.execute(update(ShopConnection).where(*condition).values(shop_name=ShopConnection.shop_name))
+    matches = db.exec(select(ShopConnection).where(*condition).limit(2)).all()
+    if len(matches) > 1:
+        raise HTTPException(422, "请选择要采集的店铺")
+    if not matches and connection_id:
+        raise HTTPException(404, "店铺不存在")
+    return matches[0] if matches else None
+
+
+def _active_run(db: Session, connection_id: str) -> ShopRun | None:
+    return db.exec(
+        select(ShopRun).where(
+            ShopRun.connection_id == connection_id, ShopRun.status.in_(ACTIVE_RUN)
+        )
+    ).first()
+
+
+def _get_run(db: Session, tenant_id: str, run_id: str, platform: ShopPlatform) -> ShopRun:
+    row = db.get(ShopRun, run_id)
+    if not row or row.tenant_id != tenant_id or row.platform != platform:
+        raise HTTPException(404, "采集记录不存在")
+    return row
+
+
+def _require_binding(platform: ShopPlatform) -> None:
+    definition = platform_catalog()[platform]
+    if not definition.binding_enabled:
+        raise HTTPException(409, f"当前版本暂未开放{definition.name}店铺绑定")
+
+
+def _require_collection(platform: ShopPlatform, kind: ReportKind | None) -> None:
+    definition = platform_catalog()[platform]
+    if not definition.collection_enabled:
+        raise HTTPException(409, f"当前版本暂未开放{definition.name}报表采集")
+    if kind is not None and kind not in definition.report_kinds:
+        raise HTTPException(422, "当前版本暂不支持该报表")
+
+
+@router.get("/platforms", response_model=list[PlatformDefinition])
+def platform_definitions(_user: AdminUser):
+    return list(platform_catalog().values())
+
+
+@router.get("/platforms/{platform}", response_model=PlatformDefinition)
+def platform_definition(platform: ShopPlatform, _user: AdminUser):
+    return platform_catalog()[platform]
+
+
+@router.get("/connection", response_model=ConnectionRead | None)
+def connection(user: AdminUser, db: ShopDatabase, connection_id: str | None = None, platform: ShopPlatform = ShopPlatform.TMALL):
+    query = select(ShopConnection).where(ShopConnection.tenant_id == user.tenant_id, ShopConnection.platform == platform)
+    if connection_id:
+        query = query.where(ShopConnection.profile_id == connection_id)
+    return db.exec(query.order_by(ShopConnection.shop_name, ShopConnection.profile_id)).first()
+
+
+@router.get("/connections", response_model=list[ConnectionRead])
+def connections(user: AdminUser, db: ShopDatabase, platform: ShopPlatform = ShopPlatform.TMALL):
+    return db.exec(
+        select(ShopConnection)
+        .where(ShopConnection.tenant_id == user.tenant_id, ShopConnection.platform == platform)
+        .order_by(ShopConnection.shop_name, ShopConnection.profile_id)
+    ).all()
+
+
+@router.get("/bindings/current", response_model=BindingRead | None)
+def current_binding(user: AdminUser, db: ShopDatabase, platform: ShopPlatform = ShopPlatform.TMALL):
+    return db.exec(
+        select(ShopBinding)
+        .where(ShopBinding.tenant_id == user.tenant_id, ShopBinding.platform == platform)
+        .order_by(ShopBinding.created_at.desc(), ShopBinding.id.desc())
+    ).first()
+
+
+@router.post("/bindings", response_model=BindingRead, status_code=202)
+def start_binding(user: AdminUser, db: ShopDatabase, platform: ShopPlatform = ShopPlatform.TMALL):
+    _require_binding(platform)
+    active = select(ShopBinding).where(
+        ShopBinding.tenant_id == user.tenant_id, ShopBinding.platform == platform, ShopBinding.active.is_(True),
+    )
+    binding = db.exec(active).first()
+    if binding:
+        return binding
+    binding = ShopBinding(tenant_id=user.tenant_id, platform=platform)
+    db.add(binding)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.exec(active).first()
+        if existing:
+            return existing
+        raise HTTPException(409, "请重试扫码绑定")
+    db.refresh(binding)
+    return binding
+
+
+@router.get("/connections/{connection_id}/tmall-settings", response_model=TmallSettingsRead)
+def read_tmall_settings(connection_id: str, user: AdminUser, db: ShopDatabase):
+    _require_collection(ShopPlatform.TMALL, ReportKind.QUICK_ACCOUNTANT_ORDERS)
+    shop = db.get(ShopConnection, connection_id)
+    if not shop or shop.tenant_id != user.tenant_id or shop.platform != ShopPlatform.TMALL:
+        raise HTTPException(404, "店铺不存在")
+    settings = db.get(TmallShopSettings, shop.profile_id)
+    return TmallSettingsRead(quick_accountant_export_password_configured=bool(
+        settings and settings.quick_accountant_export_password_encrypted,
+    ))
+
+
+@router.put("/connections/{connection_id}/tmall-settings", response_model=TmallSettingsRead)
+def update_tmall_settings(
+    connection_id: str, user: AdminUser, db: ShopDatabase,
+    password: Annotated[str | None, Depends(_export_password)],
+):
+    _require_collection(ShopPlatform.TMALL, ReportKind.QUICK_ACCOUNTANT_ORDERS)
+    shop = _lock_connection(db, user.tenant_id, connection_id=connection_id)
+    active = _active_run(db, shop.profile_id)
+    if active and active.report_kind == ReportKind.QUICK_ACCOUNTANT_ORDERS:
+        raise HTTPException(409, "请等待当前快计师采集结束后再修改设置")
+    settings = db.get(TmallShopSettings, shop.profile_id)
+    if password is None:
+        if settings:
+            settings.quick_accountant_export_password_encrypted = ""
+            db.add(settings)
+    else:
+        try:
+            encrypted = protect_export_password(password, shop)
+        except ShopSecretError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        settings = settings or TmallShopSettings(profile_id=shop.profile_id)
+        settings.quick_accountant_export_password_encrypted = encrypted
+        db.add(settings)
+    db.commit()
+    return TmallSettingsRead(quick_accountant_export_password_configured=password is not None)
+
+
+@router.post("/connection/login", response_model=ConnectionRead, status_code=202)
+def request_login(
+    request: LoginRequest,
+    user: AdminUser,
+    db: ShopDatabase,
+    platform: ShopPlatform = ShopPlatform.TMALL,
+):
+    _require_binding(platform)
+    if platform == ShopPlatform.JD and not request.connection_id:
+        raise HTTPException(422, "新增京东店铺请使用扫码绑定")
+    shop_name = request.shop_name.strip()
+    if not shop_name:
+        raise HTTPException(422, "请选择要登录的店铺")
+    key = shop_name_key(shop_name)
+    row = _lock_connection(
+        db,
+        user.tenant_id,
+        platform=platform,
+        connection_id=request.connection_id,
+        shop_key=None if request.connection_id else key,
+    )
+    if row is None:
+        if platform == ShopPlatform.JD:
+            raise HTTPException(404, "店铺不存在")
+        row = ShopConnection(tenant_id=user.tenant_id, platform=platform, shop_name=shop_name, shop_key=key)
+    elif row.shop_key != key:
+        raise HTTPException(409, "请使用此店铺对应的账号登录")
+    elif row.login_state in {LoginState.REQUESTED, LoginState.OPEN}:
+        return row
+    if row.open_requested:
+        raise HTTPException(409, "请等待店铺工作台打开")
+    active = _active_run(db, row.profile_id)
+    if active and active.status != RunState.WAITING_LOGIN:
+        raise HTTPException(409, "请等待当前采集结束")
+    row.login_state = LoginState.REQUESTED
+    row.login_error = None
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        raise HTTPException(409, "店铺已提交绑定，请刷新") from exc
+    db.refresh(row)
+    return row
+
+
+@router.post("/connection/open", response_model=ConnectionRead, status_code=202)
+def open_shop(request: OpenShopRequest, user: AdminUser, db: ShopDatabase, platform: ShopPlatform = ShopPlatform.TMALL):
+    _require_binding(platform)
+    row = _lock_connection(db, user.tenant_id, platform=platform, connection_id=request.connection_id)
+    if not row or row.login_state != LoginState.CONNECTED or not row.identity:
+        raise HTTPException(409, "请先登录已绑定店铺")
+    if row.open_requested:
+        return row
+    if _active_run(db, row.profile_id):
+        raise HTTPException(409, "请等待当前采集结束")
+    row.open_requested = True
+    row.login_error = None
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.get("/runs", response_model=list[RunRead])
+def runs(user: AdminUser, db: ShopDatabase, connection_id: str | None = None, platform: ShopPlatform = ShopPlatform.TMALL):
+    query = select(ShopRun).where(ShopRun.tenant_id == user.tenant_id, ShopRun.platform == platform)
+    if connection_id:
+        query = query.where(ShopRun.connection_id == connection_id)
+    rows = db.exec(query.order_by(ShopRun.created_at.desc(), ShopRun.id.desc()).limit(30)).all()
+    return [_read_run(db, row) for row in rows]
+
+
+@router.get("/runs/history", response_model=RunHistoryRead)
+def run_history(
+    user: AdminUser,
+    db: ShopDatabase,
+    connection_id: str,
+    platform: ShopPlatform = ShopPlatform.TMALL,
+    status: Literal["all", "attention", "completed"] = "all",
+    report_kind: Literal["transactions"] | ReportKind | None = None,
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 8,
+):
+    scope = (
+        ShopRun.tenant_id == user.tenant_id,
+        ShopRun.platform == platform,
+        ShopRun.connection_id == connection_id,
+    )
+    order = (ShopRun.created_at.desc(), ShopRun.id.desc())
+    history = select(ShopRun).where(*scope)
+    active = db.exec(history.where(ShopRun.status.in_(ACTIVE_RUN)).order_by(*order).limit(1)).first()
+    latest = db.exec(history.order_by(*order).limit(1)).first()
+    filters = []
+    if status == "attention":
+        filters.append(ShopRun.status.in_((
+            RunState.FAILED, RunState.WAITING_LOGIN, RunState.WAITING_EXPORT_PASSWORD, RunState.WAITING_PLATFORM_DOWNLOAD,
+        )))
+    elif status == "completed":
+        filters.append(ShopRun.status == RunState.SUCCEEDED)
+    if report_kind == "transactions":
+        filters.append(or_(ShopRun.report_kind.is_(None), ShopRun.report_kind.in_(TRANSACTION_REPORTS)))
+    elif report_kind:
+        filters.append(ShopRun.report_kind == report_kind)
+
+    total = db.exec(select(func.count()).select_from(ShopRun).where(*scope, *filters)).one()
+    rows = db.exec(history.where(*filters).order_by(*order).offset((page - 1) * page_size).limit(page_size)).all()
+    return RunHistoryRead(
+        items=[_read_run(db, row) for row in rows], total=total,
+        active_run=_read_run(db, active) if active else None,
+        latest_run=_read_run(db, latest) if latest else None,
+    )
+
+
+@router.post("/runs", response_model=RunRead, status_code=202)
+def start_run(
+    request: RunRequest,
+    user: AdminUser,
+    db: ShopDatabase,
+    platform: ShopPlatform = ShopPlatform.TMALL,
+):
+    _require_collection(platform, request.report_kind)
+    if platform == ShopPlatform.DOUYIN and request.report_kind is None:
+        raise HTTPException(422, "请选择一份抖店报表")
+    if request.end_date < request.start_date:
+        raise HTTPException(422, "结束日期不能早于开始日期")
+    if request.report_kind == ReportKind.DOUYIN_PRODUCT_LIST and request.start_date != request.end_date:
+        raise HTTPException(422, "罗盘商品列表请选择单个自然日")
+    row = _lock_connection(db, user.tenant_id, platform=platform, connection_id=request.connection_id)
+    if not row or row.login_state != LoginState.CONNECTED:
+        raise HTTPException(409, "请先绑定店铺并完成登录")
+    if row.open_requested:
+        raise HTTPException(409, "请等待店铺工作台打开")
+    if _active_run(db, row.profile_id):
+        raise HTTPException(409, "该店铺已有一笔采集待处理")
+    run = ShopRun(
+        tenant_id=user.tenant_id,
+        platform=platform,
+        connection_id=row.profile_id,
+        start_date=request.start_date,
+        end_date=request.end_date,
+        report_kind=request.report_kind,
+        created_by=user.id,
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return _read_run(db, run)
+
+
+@router.post("/runs/{run_id}/retry", response_model=RunRead, status_code=202)
+def retry_run(
+    run_id: str,
+    user: AdminUser,
+    db: ShopDatabase,
+    platform: ShopPlatform = ShopPlatform.TMALL,
+):
+    run = _get_run(db, user.tenant_id, run_id, platform)
+    _require_collection(platform, run.report_kind)
+    row = _lock_connection(db, user.tenant_id, platform=platform, connection_id=run.connection_id)
+    db.refresh(run)
+    if not row or row.login_state != LoginState.CONNECTED:
+        raise HTTPException(409, "请先重新登录店铺")
+    if row.open_requested:
+        raise HTTPException(409, "请等待店铺工作台打开")
+    if run.status not in {RunState.FAILED, RunState.WAITING_LOGIN}:
+        raise HTTPException(409, "只有失败或等待登录的任务可以补跑")
+    active = _active_run(db, row.profile_id)
+    if active and active.id != run_id:
+        raise HTTPException(409, "该店铺已有一笔采集待处理")
+    run.status = RunState.QUEUED
+    run.error = None
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return _read_run(db, run)
+
+
+@router.get("/runs/{run_id}/reports/{kind}")
+def report_file(
+    run_id: str,
+    kind: ReportKind,
+    user: AdminUser,
+    db: ShopDatabase,
+    platform: ShopPlatform = ShopPlatform.TMALL,
+):
+    _get_run(db, user.tenant_id, run_id, platform)
+    report = db.get(ShopReport, (run_id, kind))
+    if not report:
+        raise HTTPException(404, "报表尚未生成")
+    path = artifact_path(user_data_dir() / "shop-sync", run_id, report)
+    if not path.is_file():
+        raise HTTPException(404, "报表文件不存在")
+    return FileResponse(
+        path,
+        filename=f"{platform}-{kind}-{run_id}{report.extension}",
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "no-store"},
+    )

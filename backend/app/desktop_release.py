@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+
+import httpx
+from packaging.version import InvalidVersion, Version
+
+from app.paths import is_frozen, resource_dir
+
+REPOSITORY = "Roker-yuan/roc_staff_downloads"
+RELEASES_URL = f"https://api.github.com/repos/{REPOSITORY}/releases"
+ASSET_ROOT = f"https://github.com/{REPOSITORY}/releases/download"
+DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+MAX_INSTALLER_BYTES = 1024**3
+
+
+class UpdateError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class DesktopBuild:
+    version: str
+    edition: str
+
+    @property
+    def version_key(self) -> Version:
+        return Version(self.version.replace("-local.", "+local."))
+
+    @property
+    def asset_name(self) -> str | None:
+        if self.edition == "macos":
+            arch = {"arm64": "arm64", "x86_64": "x86_64"}.get(platform.machine().lower())
+            return f"StaffDeck-macos-{arch}.dmg" if arch else None
+        if self.edition == "windows-shop-sync":
+            return "StaffDeck-ShopSync-windows-x64-setup.exe"
+        if self.edition == "windows":
+            return "StaffDeck-windows-x64-setup.exe"
+        return None
+
+
+@dataclass(frozen=True)
+class ReleaseAsset:
+    tag: str
+    version: Version
+    name: str
+    url: str
+    size: int
+    sha256: str
+    published_at: str | None
+    prerelease: bool
+
+
+@lru_cache(maxsize=1)
+def desktop_build() -> DesktopBuild:
+    if is_frozen():
+        try:
+            metadata = json.loads((resource_dir() / "staffdeck-release.json").read_text(encoding="utf-8"))
+            edition = str(metadata["edition"])
+            allowed = {"darwin": {"macos"}, "win32": {"windows", "windows-shop-sync", "windows-portable"}}
+            if edition not in allowed.get(sys.platform, set()):
+                edition = "unsupported"
+            build = DesktopBuild(metadata["version"], edition)
+            if not isinstance(build.version, str):
+                raise TypeError("expected a version string")
+            _ = build.version_key
+            return build
+        except (OSError, ValueError, TypeError, KeyError):
+            return DesktopBuild("", "unknown")
+    return DesktopBuild("", "development")
+
+
+def _release_asset(release: dict, asset_name: str) -> ReleaseAsset | None:
+    if release.get("draft") is not False:
+        return None
+    tag = release.get("tag_name")
+    if not isinstance(tag, str) or not re.fullmatch(r"[vV]?\d[0-9A-Za-z.+-]{0,62}", tag):
+        return None
+    try:
+        version = Version(tag)
+    except InvalidVersion:
+        return None
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        return None
+    url = f"{ASSET_ROOT}/{tag}/{asset_name}"
+    for asset in assets:
+        if not isinstance(asset, dict) or asset.get("name") != asset_name or asset.get("state") != "uploaded":
+            continue
+        digest, size = asset.get("digest"), asset.get("size")
+        if (asset.get("browser_download_url") != url or type(size) is not int or not 0 < size <= MAX_INSTALLER_BYTES
+                or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+            continue
+        published = release.get("published_at")
+        return ReleaseAsset(tag, version, asset_name, url, size, digest[7:],
+                            published if isinstance(published, str) else None, bool(release.get("prerelease")))
+    return None
+
+
+def latest_release(asset_name: str) -> ReleaseAsset | None:
+    try:
+        response = httpx.get(RELEASES_URL, params={"per_page": 30}, timeout=10,
+                             headers={"Accept": "application/vnd.github+json", "User-Agent": "StaffDeck-Updater"})
+        response.raise_for_status()
+        releases = response.json()
+        if not isinstance(releases, list):
+            raise TypeError("expected a list of releases")
+    except (httpx.HTTPError, TypeError, ValueError) as exc:
+        raise UpdateError("暂时无法获取发布信息，请检查网络后重试。") from exc
+    candidates = (_release_asset(release, asset_name) for release in releases if isinstance(release, dict))
+    return max((item for item in candidates if item is not None), key=lambda asset: asset.version, default=None)
+
+
+def verified_installer(path: Path, asset: ReleaseAsset) -> bool:
+    try:
+        if path.is_symlink() or path.stat().st_size != asset.size:
+            return False
+        with path.open("rb") as installer:
+            return hashlib.file_digest(installer, "sha256").hexdigest() == asset.sha256
+    except OSError:
+        return False
+
+
+def _trusted_download_url(url: str) -> bool:
+    target = urlsplit(url)
+    return (target.scheme == "https" and target.hostname in DOWNLOAD_HOSTS and target.port in (None, 443)
+            and target.username is None and target.password is None)
+
+
+@contextmanager
+def _asset_response(client: httpx.Client, url: str, offset: int) -> Iterator[httpx.Response]:
+    headers = {"Range": f"bytes={offset}-"} if offset else {}
+    for _ in range(5):
+        if not _trusted_download_url(url):
+            raise UpdateError("安装包下载地址校验失败。")
+        with client.stream("GET", url, headers=headers, follow_redirects=False) as response:
+            if response.is_redirect:
+                url = urljoin(url, response.headers.get("location", ""))
+                continue
+            response.raise_for_status()
+            yield response
+            return
+    raise UpdateError("安装包下载发生过多次跳转，请重试。")
+
+
+def download_installer(asset: ReleaseAsset, destination: Path, progress: Callable[[int], None]) -> None:
+    partial = destination.with_suffix(".part")
+    try:
+        if verified_installer(destination, asset):
+            progress(asset.size)
+            return
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        partial.unlink(missing_ok=True)
+        received = 0
+        digest = hashlib.sha256()
+        headers = {"User-Agent": "StaffDeck-Updater", "Accept-Encoding": "identity"}
+        with httpx.Client(timeout=30, headers=headers) as client, partial.open("xb") as output:
+            for attempt in range(4):
+                try:
+                    with _asset_response(client, asset.url, received) as response:
+                        if received and response.status_code == 200:
+                            output.seek(0)
+                            output.truncate()
+                            received = 0
+                            digest = hashlib.sha256()
+                            progress(received)
+                        if response.status_code == 206:
+                            expected_range = f"bytes {received}-{asset.size - 1}/{asset.size}"
+                            if response.headers.get("content-range") != expected_range:
+                                raise UpdateError("安装包校验失败，请重新下载。")
+                        for chunk in response.iter_bytes(256 * 1024):
+                            received += len(chunk)
+                            if received > asset.size:
+                                raise UpdateError("安装包超过预期大小，请重试。")
+                            output.write(chunk)
+                            digest.update(chunk)
+                            progress(received)
+                except httpx.TransportError:
+                    if received == asset.size:
+                        break
+                    if attempt == 3:
+                        raise
+                else:
+                    break
+        if received != asset.size or digest.hexdigest() != asset.sha256:
+            raise UpdateError("安装包校验失败，请重新下载。")
+        partial.replace(destination)
+    except httpx.HTTPError as exc:
+        raise UpdateError("安装包下载中断，请检查网络后重试。") from exc
+    except (OSError, ValueError) as exc:
+        raise UpdateError("无法保存安装包，请检查本机剩余空间后重试。") from exc
+    finally:
+        try:
+            partial.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def open_installer(path: Path) -> None:
+    if sys.platform == "win32":
+        os.startfile(str(path), arguments="/CLOSEAPPLICATIONS /NORESTART")
+    elif sys.platform == "darwin":
+        subprocess.run(["/usr/bin/open", str(path)], check=True, timeout=15)
+    else:
+        raise UpdateError("当前系统不支持打开桌面安装包。")

@@ -1,0 +1,6 @@
+{
+  "platform": "jd",
+  "origin": "https://shop.jd.com",
+  "loginOrigins": ["https://passport.shop.jd.com", "https://passport.jd.com", "https://sso.jd.com", "https://aq.jd.com"],
+  "homePath": "/"
+}

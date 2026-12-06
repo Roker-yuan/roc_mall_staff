@@ -1,0 +1,156 @@
+import hashlib
+import time
+from dataclasses import replace
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app import desktop_release as releases
+from app.api import desktop_updates as updates
+from app.db.models import User
+
+WINDOWS = "StaffDeck-ShopSync-windows-x64-setup.exe"
+MAC = "StaffDeck-macos-arm64.dmg"
+INSTALLER = b"StaffDeck installer"
+
+
+def github_release(tag, name=WINDOWS, *, draft=False, digest=True):
+    return {
+        "tag_name": tag,
+        "draft": draft,
+        "prerelease": "-beta." in tag,
+        "published_at": "2026-12-06T00:00:00Z",
+        "assets": [{
+            "name": name,
+            "state": "uploaded",
+            "size": len(INSTALLER),
+            "digest": f"sha256:{hashlib.sha256(INSTALLER).hexdigest()}" if digest else None,
+            "browser_download_url": f"{releases.ASSET_ROOT}/{tag}/{name}",
+        }],
+    }
+
+
+def test_find_latest_compatible_release(monkeypatch):
+    data = [
+        github_release("v0.1.9-beta.11", MAC),
+        github_release("v0.1.9-beta.12", draft=True),
+        github_release("v0.1.9-beta.13", digest=False),
+        github_release("v0.1.9-beta.2"),
+        github_release("v0.1.9-beta.10"),
+    ]
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=data))
+    with httpx.Client(transport=transport) as client:
+        monkeypatch.setattr(releases.httpx, "get", client.get)
+        assert releases.latest_release(WINDOWS).tag == "v0.1.9-beta.10"
+        assert releases.latest_release(MAC).tag == "v0.1.9-beta.11"
+        assert releases.latest_release("StaffDeck-windows-x64-setup.exe") is None
+
+    monkeypatch.setattr(releases.platform, "machine", lambda: "arm64")
+    build = releases.DesktopBuild("0.1.8-local.20261206", "macos")
+    assert build.asset_name == MAC
+    assert build.version_key < releases.Version("v0.1.9-beta.10")
+    monkeypatch.setattr(releases.platform, "machine", lambda: "x86_64")
+    assert build.asset_name == "StaffDeck-macos-x86_64.dmg"
+
+
+@pytest.mark.parametrize("content", [INSTALLER, b"x" * len(INSTALLER)])
+def test_download_verifies_github_asset_and_clears_temporary_file(monkeypatch, tmp_path, content):
+    asset = releases._release_asset(github_release("v0.1.9-beta.2"), WINDOWS)
+    assert asset is not None
+
+    def response(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "github.com":
+            return httpx.Response(302, headers={"Location": "https://release-assets.githubusercontent.com/test"})
+        return httpx.Response(200, content=content)
+
+    client_class = httpx.Client
+    transport = httpx.MockTransport(response)
+    monkeypatch.setattr(releases.httpx, "Client", lambda **kw: client_class(transport=transport, **kw))
+    target = tmp_path / asset.name
+    progress = []
+    if content == INSTALLER:
+        releases.download_installer(asset, target, progress.append)
+        assert target.read_bytes() == content
+        assert progress[-1] == len(content)
+    else:
+        with pytest.raises(releases.UpdateError):
+            releases.download_installer(asset, target, progress.append)
+        assert not target.exists()
+    assert not target.with_suffix(".part").exists()
+
+
+def test_download_resumes_after_a_network_interruption(monkeypatch, tmp_path):
+    asset = releases._release_asset(github_release("v0.1.9-beta.2"), WINDOWS)
+    assert asset is not None
+    prefix = b"a" * (256 * 1024)
+    full = prefix + INSTALLER
+    asset = replace(asset, size=len(full), sha256=hashlib.sha256(full).hexdigest())
+
+    class BrokenConnection(httpx.SyncByteStream):
+        def __iter__(self):
+            yield prefix
+            raise httpx.ReadTimeout("test interruption")
+
+    requests = []
+
+    def response(request: httpx.Request) -> httpx.Response:
+        requests.append(request.headers.get("range"))
+        if len(requests) == 1:
+            return httpx.Response(200, stream=BrokenConnection())
+        return httpx.Response(206, content=INSTALLER, headers={
+            "Content-Range": f"bytes {len(prefix)}-{len(full) - 1}/{len(full)}",
+        })
+
+    client_class = httpx.Client
+    transport = httpx.MockTransport(response)
+    monkeypatch.setattr(releases.httpx, "Client", lambda **kw: client_class(transport=transport, **kw))
+    target = tmp_path / asset.name
+    releases.download_installer(asset, target, lambda received: None)
+    assert requests == [None, f"bytes={len(prefix)}-"]
+    assert target.read_bytes() == full
+
+
+def test_only_local_admin_can_install_a_verified_update(monkeypatch, tmp_path):
+    asset = releases._release_asset(github_release("v0.1.9-beta.2"), WINDOWS)
+    assert asset is not None
+    version = {"version": asset.tag}
+    path = "/api/desktop-updates"
+    user = User(tenant_id="test", username="admin", role="admin", password_hash="unused")
+    app = FastAPI()
+    app.include_router(updates.router)
+    app.dependency_overrides[updates.get_current_user] = lambda: user
+    monkeypatch.setattr(updates, "_download", None)
+    monkeypatch.setattr(updates, "desktop_build", lambda: releases.DesktopBuild("v0.1.8", "windows-shop-sync"))
+    monkeypatch.setattr(updates, "latest_release", lambda name: asset)
+    monkeypatch.setattr(updates, "user_data_dir", lambda: tmp_path)
+    opened = []
+    monkeypatch.setattr(updates, "open_installer", opened.append)
+
+    def download(_asset, file, report):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(INSTALLER)
+        report(len(INSTALLER))
+
+    monkeypatch.setattr(updates, "download_installer", download)
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50900)) as client:
+        assert client.get(f"{path}/info").json()["latest"]["update_available"] is True
+        assert client.post(f"{path}/download", json=version, headers={"Origin": "https://example.com"}).status_code == 403
+        user.role = "member"
+        assert not client.get(f"{path}/info").json()["can_update"]
+        assert client.post(f"{path}/download", json=version).status_code == 403
+        user.role = "admin"
+        assert client.post(f"{path}/install", json=version).status_code == 409
+        assert client.post(f"{path}/download", json={"version": "v0.1.7"}).status_code == 409
+        assert client.post(f"{path}/download", json=version).status_code == 202
+        deadline = time.monotonic() + 2
+        while client.get(f"{path}/download").json()["status"] == "downloading" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert client.post(f"{path}/install", json=version).json() == {"opened": True}
+        opened[0].write_bytes(b"x" * len(INSTALLER))
+        assert client.post(f"{path}/install", json=version).status_code == 409
+        assert len(opened) == 1
+        monkeypatch.setattr(updates, "desktop_build", lambda: releases.DesktopBuild("v0.1.9-beta.3", "windows-shop-sync"))
+        assert not client.get(f"{path}/info").json()["latest"]["update_available"]
+        assert client.post(f"{path}/download", json=version).status_code == 409

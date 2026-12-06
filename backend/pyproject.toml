@@ -24,7 +24,7 @@ dependencies = [
   "python-dotenv>=1.0.1",
   "requests>=2.32.0",
   # SQLModel 0.0.45+ requires timezone-aware datetimes. Existing models store naive UTC.
-  "sqlmodel>=0.0.21,<0.0.45",
+  "sqlmodel>=0.0.21,<0.0.51",
   "tzdata>=2025.2",
   "uvicorn[standard]>=0.30.0",
   "wecom-aibot-python-sdk>=1.0.2",

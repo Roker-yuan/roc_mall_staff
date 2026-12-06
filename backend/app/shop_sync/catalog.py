@@ -53,6 +53,5 @@ def platform_catalog() -> dict[ShopPlatform, PlatformDefinition]:
                 if kind != ReportKind.QUICK_ACCOUNTANT_ORDERS
             ),
         ),
-        ShopPlatform.DOUYIN: replace(PLATFORMS[ShopPlatform.DOUYIN], report_kinds=(ReportKind.ORDERS,)),
         ShopPlatform.JD: replace(PLATFORMS[ShopPlatform.JD], binding_enabled=False),
     }

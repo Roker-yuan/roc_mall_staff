@@ -898,7 +898,7 @@ def test_douyin_native_binding_reuses_session_and_archives_original_reports(serv
 
 
 @pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")
-def test_macos_douyin_orders_from_saved_session(service, native_browser, monkeypatch):
+def test_macos_douyin_reports_from_saved_session(service, native_browser, monkeypatch):
     from types import SimpleNamespace
 
     from app.shop_sync import catalog
@@ -909,7 +909,7 @@ def test_macos_douyin_orders_from_saved_session(service, native_browser, monkeyp
     definitions = request(client, "GET", "platforms").json()
     assert {item["id"]: item["report_kinds"] for item in definitions if item["binding_enabled"]} == {
         "tmall": ["orders", "refunds", "product_ranking", "marketing_content", "marketing_sitewide_cost_ratio"],
-        "douyin": ["orders"],
+        "douyin": ["orders", "refunds", "douyin_product_list", "douyin_alliance_orders", "douyin_leader_data"],
     }
     for platform in ("jd", "pinduoduo"):
         assert request(client, "POST", "bindings", params={"platform": platform}).status_code == 409
@@ -930,18 +930,26 @@ def test_macos_douyin_orders_from_saved_session(service, native_browser, monkeyp
     archive = profile.parent / "orders.zip"
     with ZipFile(archive, "w") as content:
         content.writestr("orders.csv", "order,status\n101,paid\n")
-    order_request = {**DATE_WINDOW, "connection_id": binding["connection_id"]}
-    assert request(client, "POST", "runs", params=params,
-                   json={**order_request, "report_kind": "refunds"}).status_code == 422
-    submitted = request(client, "POST", "runs", params=params,
-                        json={**order_request, "report_kind": "orders"})
-    assert submitted.status_code == 202
-    cycle(worker, engine)
-    run, = request(client, "GET", "runs", params=params).json()
-    assert run["id"] == submitted.json()["id"] and run["status"] == RunState.SUCCEEDED, run["error"]
+    report_request = {**DATE_WINDOW, "connection_id": binding["connection_id"]}
+
+    for kind, suffix, expected in (
+        (ReportKind.ORDERS, ".zip", archive.read_bytes()),
+        (ReportKind.REFUNDS, ".csv", "售后单号,订单号,退款金额\n10,20,5\n".encode()),
+        (ReportKind.DOUYIN_PRODUCT_LIST, ".csv", "商品,成交\n10,5\n".encode()),
+        (ReportKind.DOUYIN_ALLIANCE_ORDERS, ".csv", "联盟订单,费用\n20,5\n".encode()),
+        (ReportKind.DOUYIN_LEADER_DATA, ".csv", "团长订单,费用\n30,5\n".encode()),
+    ):
+        submitted = request(client, "POST", "runs", params=params,
+                            json={**report_request, "report_kind": kind})
+        assert submitted.status_code == 202
+        run_id = submitted.json()["id"]
+        cycle(worker, engine)
+        run = next(row for row in request(client, "GET", "runs", params=params).json() if row["id"] == run_id)
+        assert run["status"] == RunState.SUCCEEDED, run["error"]
+        assert run["reports"] == [{"kind": kind, "row_count": 0, "extension": suffix}]
+        downloaded = request(client, "GET", f"runs/{run_id}/reports/{kind}", params=params)
+        assert downloaded.status_code == 200 and downloaded.content == expected
     assert confirmations.read_text().splitlines() == ["confirmed"]
-    downloaded = request(client, "GET", f"runs/{run['id']}/reports/orders", params=params)
-    assert downloaded.status_code == 200 and downloaded.content == archive.read_bytes()
 
 
 def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypatch):

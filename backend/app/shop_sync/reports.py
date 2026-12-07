@@ -219,6 +219,16 @@ def import_report(
         # the merchant open it using the password sent by the platform.
         _check_douyin_report(staged)
         records = {}
+    elif kind == ReportKind.QUICK_ACCOUNTANT_ORDERS:
+        try:
+            if staged.suffix.lower() != ".xlsx":
+                raise ReportError("快计师返回的文件不是 Excel 订单报表")
+            with ZipFile(staged) as workbook:
+                if "xl/workbook.xml" not in workbook.namelist():
+                    raise ReportError("快计师返回的文件不是 Excel 订单报表")
+        except BadZipFile as exc:
+            raise ReportError("快计师订单报表文件不完整") from exc
+        records = {}
     else:
         records = parse_report(staged, kind, columns) if kind in RECORD_FIELDS else {}
     with staged.open("rb") as source:

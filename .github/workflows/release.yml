@@ -136,7 +136,7 @@ jobs:
           STAFFDECK_TEST_EMBEDDED_ELECTRON: "1"
         run: |
           .venv/bin/python -m pip install pytest
-          .venv/bin/python -m pytest tests/test_shop_sync.py -k 'macos_douyin_reports or native_qr_binding or native_electron_download_and_resume or native_marketing_downloads' -q
+          .venv/bin/python -m pytest tests/test_shop_sync.py -k 'macos_douyin_reports or macos_quick_accountant or macos_export_password or native_qr_binding or native_electron_download_and_resume or native_marketing_downloads' -q
 
       - name: Build Linux package
         if: runner.os == 'Linux'

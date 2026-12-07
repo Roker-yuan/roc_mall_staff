@@ -176,7 +176,10 @@ class ElectronBrowser:
             assert process.stdin is not None
             process.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
             process.stdin.flush()
-            deadline = time.monotonic() + (self.export_timeout if request["operation"] == "export" else 240)
+            timeout = self.export_timeout if request["operation"] == "export" else 240
+            if request.get("kind") == ReportKind.QUICK_ACCOUNTANT_ORDERS:
+                timeout = max(timeout, 540)
+            deadline = time.monotonic() + timeout
             while (remaining := deadline - time.monotonic()) > 0:
                 if self.stop and self.stop.is_set():
                     raise BrowserError("采集器已关闭，请补跑任务")
@@ -529,7 +532,14 @@ class ShopWorker:
                 settings = db.get(TmallShopSettings, row.profile_id)
                 encrypted = settings.quick_accountant_export_password_encrypted if settings else ""
                 password = unprotect_export_password(encrypted, row) if encrypted else None
-                result = self.quick_accountant(command, waiting_for_password, password)
+                if sys.platform == "darwin":
+                    result = self.browser({
+                        **command,
+                        "exportPassword": password,
+                        "on_progress": lambda stage: waiting_for_password(stage == "waiting_export_password"),
+                    })
+                else:
+                    result = self.quick_accountant(command, waiting_for_password, password)
             elif self.platform == ShopPlatform.DOUYIN:
                 def waiting_for_download(stage: str) -> None:
                     if stage == RunState.WAITING_PLATFORM_DOWNLOAD:

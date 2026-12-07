@@ -3,11 +3,45 @@ import ctypes
 import sys
 from ctypes import wintypes
 
+from cryptography.fernet import Fernet, InvalidToken
+
 from app.shop_sync.models import ShopConnection
 
 
 class ShopSecretError(RuntimeError):
     pass
+
+
+_MAC_PREFIX = "keychain-v1:"
+
+
+def _mac_cipher(shop: ShopConnection, *, create: bool) -> Fernet:
+    try:
+        import Security
+    except ImportError as exc:
+        raise ShopSecretError("无法访问 macOS 钥匙串，请检查 StaffDeck 安装") from exc
+
+    item = {
+        Security.kSecClass: Security.kSecClassGenericPassword,
+        Security.kSecAttrService: "ai.staffdeck.shop-sync.quick-accountant",
+        Security.kSecAttrAccount: f"{shop.tenant_id}/{shop.profile_id}",
+    }
+    query = {**item, Security.kSecReturnData: True, Security.kSecMatchLimit: Security.kSecMatchLimitOne}
+    status, data = Security.SecItemCopyMatching(query, None)
+    if create and status == Security.errSecItemNotFound:
+        key = Fernet.generate_key()
+        status, _ = Security.SecItemAdd({**item, Security.kSecValueData: key}, None)
+        if status == Security.errSecSuccess:
+            return Fernet(key)
+        if status == Security.errSecDuplicateItem:
+            status, data = Security.SecItemCopyMatching(query, None)
+
+    if status == Security.errSecSuccess and data is not None:
+        try:
+            return Fernet(bytes(data))
+        except ValueError as exc:
+            raise ShopSecretError("快计师钥匙串密钥已损坏，请联系管理员") from exc
+    raise ShopSecretError("无法读取快计师的钥匙串，请解锁钥匙串后重试")
 
 
 class _Blob(ctypes.Structure):
@@ -45,11 +79,17 @@ def _dpapi(data: bytes, shop: ShopConnection, *, decrypt: bool) -> bytes:
 
 
 def protect_export_password(password: str, shop: ShopConnection) -> str:
+    if sys.platform == "darwin":
+        return _MAC_PREFIX + _mac_cipher(shop, create=True).encrypt(password.encode()).decode("ascii")
     return base64.b64encode(_dpapi(password.encode(), shop, decrypt=False)).decode("ascii")
 
 
 def unprotect_export_password(ciphertext: str, shop: ShopConnection) -> str:
     try:
+        if sys.platform == "darwin":
+            if not ciphertext.startswith(_MAC_PREFIX):
+                raise ValueError("The password was saved on a different platform")
+            return _mac_cipher(shop, create=False).decrypt(ciphertext.removeprefix(_MAC_PREFIX).encode()).decode()
         return _dpapi(base64.b64decode(ciphertext, validate=True), shop, decrypt=True).decode()
-    except ValueError as exc:
+    except (ValueError, InvalidToken) as exc:
         raise ShopSecretError("快计师导出密码无法读取，请在店铺设置中重新保存") from exc

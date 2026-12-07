@@ -71,6 +71,7 @@ function pageAction(action, options) {
   if (action === "productDate") {
     return click(unique(exact(document, "span.aurora-dropdown-trigger", "自然日")));
   }
+  if (action === "dateClickReceived") return globalThis.staffDeckDateClickReceived === true;
   if (action === "openDates") {
     const start = field(options.startSelector);
     if (!start || !field(options.endSelector)) return false;
@@ -87,13 +88,20 @@ function pageAction(action, options) {
     const cells = nodes(document, `td.${picker}-cell-in-view[title='${options.day}']`);
     if (cells.length) {
       const day = unique(cells)?.querySelector(`.${picker}-cell-inner`);
-      if (options.kind !== "douyin_leader_data") return click(day) ? "picked" : false;
+      if (options.kind !== "douyin_leader_data" || options.directClick) return click(day) ? "picked" : false;
       if (!day || day.closest(".auxo-picker-cell-disabled")) return false;
       day.scrollIntoView({ block: "nearest", inline: "nearest" });
       const rect = day.getBoundingClientRect();
       const x = Math.round(rect.left + rect.width / 2);
       const y = Math.round(rect.top + rect.height / 2);
-      return day.contains(document.elementFromPoint(x, y)) ? { x, y } : false;
+      if (!day.contains(document.elementFromPoint(x, y))) return false;
+      globalThis.staffDeckDateClickListener?.abort();
+      globalThis.staffDeckDateClickListener = new AbortController();
+      globalThis.staffDeckDateClickReceived = false;
+      day.addEventListener("click", () => { globalThis.staffDeckDateClickReceived = true; }, {
+        once: true, capture: true, signal: globalThis.staffDeckDateClickListener.signal,
+      });
+      return { x, y };
     }
     const panels = nodes(document, `.${picker}-date-panel`);
     const months = panels.map((panel) => text(panel.querySelector(`.${picker}-header-view`))
@@ -270,8 +278,8 @@ function orderAutomation({ contents, origin, request, fail, waitFor, open, requi
         contents.sendInputEvent({ type: "mouseMove", x, y });
         contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
         contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
-        await sleep(300);
-        return "picked";
+        if (await waitFor(() => page("dateClickReceived"), 950)) return "picked";
+        return page("chooseDate", { ...extra, directClick: true });
       }
       return result;
     } catch (error) {

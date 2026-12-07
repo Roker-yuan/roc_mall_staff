@@ -439,6 +439,26 @@ def test_tmall_password_encryption_is_bound_to_the_store():
         unprotect_export_password(encrypted, another_shop)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS Keychain")
+def test_macos_export_password_is_keychain_encrypted_and_store_scoped():
+    import Security
+
+    shop = ShopConnection(tenant_id="test-tenant", shop_name="One", shop_key="one")
+    another_shop = ShopConnection(tenant_id="test-tenant", shop_name="Two", shop_key="two")
+    try:
+        encrypted = protect_export_password("Fixture123", shop)
+        assert encrypted.startswith("keychain-v1:") and "Fixture123" not in encrypted
+        assert unprotect_export_password(encrypted, shop) == "Fixture123"
+        with pytest.raises(ShopSecretError):
+            unprotect_export_password(encrypted, another_shop)
+    finally:
+        Security.SecItemDelete({
+            Security.kSecClass: Security.kSecClassGenericPassword,
+            Security.kSecAttrService: "ai.staffdeck.shop-sync.quick-accountant",
+            Security.kSecAttrAccount: f"{shop.tenant_id}/{shop.profile_id}",
+        })
+
+
 def test_automatic_export_password_only_submits_once_and_never_enters_an_unfocused_field(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock
@@ -908,7 +928,8 @@ def test_macos_douyin_reports_from_saved_session(service, native_browser, monkey
     monkeypatch.setattr(catalog, "is_frozen", lambda: True)
     definitions = request(client, "GET", "platforms").json()
     assert {item["id"]: item["report_kinds"] for item in definitions if item["binding_enabled"]} == {
-        "tmall": ["orders", "refunds", "product_ranking", "marketing_content", "marketing_sitewide_cost_ratio"],
+        "tmall": ["orders", "refunds", "product_ranking", "marketing_content", "marketing_sitewide_cost_ratio",
+                  "quick_accountant_orders"],
         "douyin": ["orders", "refunds", "douyin_product_list", "douyin_alliance_orders", "douyin_leader_data"],
     }
     for platform in ("jd", "pinduoduo"):
@@ -950,6 +971,61 @@ def test_macos_douyin_reports_from_saved_session(service, native_browser, monkey
         downloaded = request(client, "GET", f"runs/{run_id}/reports/{kind}", params=params)
         assert downloaded.status_code == 200 and downloaded.content == expected
     assert confirmations.read_text().splitlines() == ["confirmed"]
+
+
+@pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")
+def test_macos_quick_accountant_uses_the_bound_shop_and_archives_workbook(service, native_browser, monkeypatch):
+    from types import SimpleNamespace
+
+    from cryptography.fernet import Fernet
+
+    from app.shop_sync import catalog, protected_settings, worker as worker_module
+
+    client, engine, root = service
+    mac = SimpleNamespace(platform="darwin")
+    monkeypatch.setattr(catalog, "sys", mac)
+    monkeypatch.setattr(catalog, "is_frozen", lambda: True)
+    monkeypatch.setattr(worker_module, "sys", mac)
+    monkeypatch.setattr(protected_settings, "sys", mac)
+    cipher = Fernet(Fernet.generate_key())
+    monkeypatch.setattr(protected_settings, "_mac_cipher", lambda shop, *, create: cipher)
+
+    project = Path(__file__).parents[2] / "shop-sync-electron"
+    config = root.parent / "quick-accountant-fixture.json"
+    config.write_text(json.dumps({"homeUrl": "https://staffdeck-test.taobao.com/home",
+                                  "shopMarker": "#shop", "identityAttribute": "data-id"}), encoding="utf-8")
+    browser = native_browser(project / "test-fixture-quick-accountant.cjs", config)
+    worker = ShopWorker(root, browser, {})
+    assert request(client, "POST", "connection/login", json={"shop_name": "Fixture Shop"}).status_code == 202
+    cycle(worker, engine)
+    shop = request(client, "GET", "connection").json()
+    profile = root / "profiles" / shop["profile_id"]
+    browser.close_profile(profile)
+    workbook = profile.parent / "quick-orders.xlsx"
+    with ZipFile(workbook, "w") as payload:
+        payload.writestr("xl/workbook.xml", "<workbook />")
+    settings = request(client, "PUT", f"connections/{shop['profile_id']}/tmall-settings",
+                       json={"quick_accountant_export_password": "Fixture123"})
+    assert settings.json() == {"quick_accountant_export_password_configured": True}
+    kind = ReportKind.QUICK_ACCOUNTANT_ORDERS.value
+    payload = {**DATE_WINDOW, "connection_id": shop["profile_id"], "report_kind": kind}
+    queued = request(client, "POST", "runs", json=payload)
+    assert queued.status_code == 202
+    cycle(worker, engine)
+    run_id = queued.json()["id"]
+    run, = request(client, "GET", "runs").json()
+    assert run["status"] == RunState.SUCCEEDED, run["error"]
+    assert run["reports"] == [{"kind": kind, "row_count": 0, "extension": ".xlsx"}]
+    downloaded = request(client, "GET", f"runs/{run_id}/reports/{kind}")
+    assert downloaded.status_code == 200 and downloaded.content == workbook.read_bytes()
+
+    (profile / "fixture-quick-different-shop").touch()
+    different = request(client, "POST", "runs", json=payload)
+    assert different.status_code == 202
+    cycle(worker, engine)
+    rejected = next(row for row in request(client, "GET", "runs").json() if row["id"] == different.json()["id"])
+    assert rejected["status"] == RunState.FAILED
+    assert rejected["reports"] == [] and "与已绑定店铺不一致" in rejected["error"]
 
 
 def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypatch):

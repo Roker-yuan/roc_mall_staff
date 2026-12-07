@@ -46,12 +46,5 @@ def platform_catalog() -> dict[ShopPlatform, PlatformDefinition]:
         return PLATFORMS
     return {
         **PLATFORMS,
-        ShopPlatform.TMALL: replace(
-            PLATFORMS[ShopPlatform.TMALL],
-            report_kinds=tuple(
-                kind for kind in PLATFORMS[ShopPlatform.TMALL].report_kinds
-                if kind != ReportKind.QUICK_ACCOUNTANT_ORDERS
-            ),
-        ),
         ShopPlatform.JD: replace(PLATFORMS[ShopPlatform.JD], binding_enabled=False),
     }

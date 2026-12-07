@@ -60,7 +60,7 @@ hiddenimports = (
 # macOS native window and local web view.
 if sys.platform == "darwin":
     hiddenimports = hiddenimports + collect_submodules("objc") + [
-        "AppKit", "Foundation", "PyObjCTools", "PyObjCTools.AppHelper", "WebKit",
+        "AppKit", "Foundation", "PyObjCTools", "PyObjCTools.AppHelper", "WebKit", "Security",
     ]
 
 if sys.platform == "win32":

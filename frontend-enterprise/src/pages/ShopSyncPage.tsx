@@ -496,7 +496,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
                   {task.status === ShopRunState.Succeeded && <CircleCheck aria-hidden="true" className="size-4 text-primary" />}
                   <StatusBadge tone={runBadge(task, platform)[0]}>{runBadge(task, platform)[1]}</StatusBadge>
                 </p>
-                {task.status === ShopRunState.WaitingExportPassword && <p className="text-xs leading-relaxed text-muted-foreground">请在千牛客户端的快计师弹窗输入导出密码并确认。</p>}
+                {task.status === ShopRunState.WaitingExportPassword && <p className="text-xs leading-relaxed text-muted-foreground">请在快计师弹窗输入导出密码并确认。</p>}
                 {task.status === ShopRunState.WaitingPlatformDownload && (
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     请在抖店窗口完成下载验证，StaffDeck 会继续下载并归档。

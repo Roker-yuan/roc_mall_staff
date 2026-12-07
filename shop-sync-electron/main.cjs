@@ -109,10 +109,10 @@ const remotePreferences = {
   backgroundThrottling: false,
 };
 
-function restrictNavigation(contents, preferences, download, isDownloadPopup = false) {
+function restrictNavigation(contents, preferences, download, isDownloadPopup = false, allowUrl = managedUrl) {
   function restrict(event, target) {
     const url = typeof target === "string" ? target : event.url;
-    if (managedUrl(url) || download?.allowsAttachmentHost(url)) return;
+    if (allowUrl(url) || download?.allowsAttachmentHost(url)) return;
     event.preventDefault();
     download?.noteBlockedNavigation(url);
   }
@@ -123,9 +123,9 @@ function restrictNavigation(contents, preferences, download, isDownloadPopup = f
   contents.setWindowOpenHandler(({ url }) => {
     if (isDownloadPopup) return { action: "deny" };
     const downloading = download?.isExpected();
-    if ((!downloading && managedUrl(url))
+    if ((!downloading && allowUrl(url))
       || (downloading && download.canOpenPopup()
-        && (url === "about:blank" || managedUrl(url) || download.allowsAttachmentHost(url)))) {
+        && (url === "about:blank" || allowUrl(url) || download.allowsAttachmentHost(url)))) {
       return {
         action: "allow",
         overrideBrowserWindowOptions: { webPreferences: preferences, ...(downloading && { show: false }) },
@@ -136,7 +136,7 @@ function restrictNavigation(contents, preferences, download, isDownloadPopup = f
   });
   contents.on("did-create-window", (window) => {
     const downloadPopup = download?.trackPopup(window);
-    restrictNavigation(window.webContents, preferences, downloadPopup ? download : undefined, downloadPopup);
+    restrictNavigation(window.webContents, preferences, downloadPopup ? download : undefined, downloadPopup, allowUrl);
   });
 }
 
@@ -1036,6 +1036,12 @@ async function runCommand(request, config, profileSession, verificationFile, pro
     fail("采集日期或临时目录无效");
   }
   if (request.reportCheckpoint !== undefined && !path.isAbsolute(request.reportCheckpoint)) fail("报表记录路径无效");
+  if (request.operation === "export" && request.kind === "quick_accountant_orders") {
+    const { exportQuickAccountant } = require("./quick-accountant.cjs");
+    return exportQuickAccountant(request, profileSession, progress, {
+      openWindow, restrictNavigation, beginDownload, waitFor, fail,
+    });
+  }
   const { window, contents, preferences } = openWindow(profileSession, login);
   const attachmentHosts = request.operation !== "export" ? undefined
     : ["marketing_content", "marketing_sitewide_cost_ratio"].includes(request.kind) ? [marketingAttachmentHost]

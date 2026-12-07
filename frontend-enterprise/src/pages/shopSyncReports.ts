@@ -39,6 +39,9 @@ export const reportLabel: Record<ShopReportKind, string> = {
   [ShopReportKind.DouyinProductList]: '罗盘全域数据 · 商品列表',
   [ShopReportKind.DouyinAllianceOrders]: '精选联盟订单',
   [ShopReportKind.DouyinLeaderData]: '团长数据（团长服务费）',
+  [ShopReportKind.JDOrders]: '京麦订单明细',
+  [ShopReportKind.JDShangzhiProducts]: '商智商品成交明细（SKU）',
+  [ShopReportKind.JDShangzhiProductsSPU]: '商智商品成交明细（SPU）',
 };
 
 const statusLabels: Record<ShopRunState, [BadgeTone, string]> = {
@@ -61,8 +64,11 @@ export function runBadge(run: ShopRun, platform: ShopPlatform): [BadgeTone, stri
   if (platform === ShopPlatform.Douyin && run.status === ShopRunState.WaitingPlatformDownload) {
     return ['orange', '等待抖店验证'];
   }
+  if (platform === ShopPlatform.JD && run.status === ShopRunState.WaitingPlatformDownload) {
+    return ['orange', run.report_kind === ShopReportKind.JDOrders ? '等待京麦生成报表' : '等待商智生成报表'];
+  }
   return run.status === ShopRunState.Succeeded
-    && (platform === ShopPlatform.Douyin || externalReports.some((kind) => kind === run.report_kind))
+    && (platform === ShopPlatform.Douyin || platform === ShopPlatform.JD || externalReports.some((kind) => kind === run.report_kind))
     ? ['green', '已归档'] : statusLabels[run.status];
 }
 

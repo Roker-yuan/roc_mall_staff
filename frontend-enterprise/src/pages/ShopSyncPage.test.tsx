@@ -59,8 +59,8 @@ describe('ShopSyncPage', () => {
 
     await user.click(screen.getByRole('tab', { name: '京东' }));
     const jd = within(screen.getByRole('tabpanel', { name: '京东' }));
-    await waitFor(() => expect((jd.getByRole('button', { name: '扫码绑定' }) as HTMLButtonElement).disabled).toBe(false));
-    await user.click(jd.getByRole('button', { name: '扫码绑定' }));
+    await waitFor(() => expect((jd.getByRole('button', { name: '店铺绑定' }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(jd.getByRole('button', { name: '店铺绑定' }));
     expect(api.post).toHaveBeenCalledWith('/api/enterprise/shop-sync/bindings?tenant_id=tenant&platform=jd');
     expect(await jd.findByText('请在京麦窗口登录要绑定的店铺')).toBeTruthy();
     expect(jd.queryByRole('heading', { name: '发起采集' })).toBeNull();
@@ -81,7 +81,6 @@ describe('ShopSyncPage', () => {
   it('offers Mac Tmall collection and limits Douyin to its supported report', async () => {
     const macos = desktopPlatforms.map((item) => ({
       ...item,
-      binding_enabled: item.id === 'tmall' || item.id === 'douyin',
       collection_enabled: item.id === 'tmall' || item.id === 'douyin',
       report_kinds: item.id === 'tmall' ? [ShopReportKind.Orders, ShopReportKind.Refunds]
         : item.id === 'douyin' ? [ShopReportKind.Orders] : [],
@@ -95,7 +94,7 @@ describe('ShopSyncPage', () => {
     render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
     await user.click(await screen.findByRole('tab', { name: '抖音' }));
     const douyin = within(await screen.findByRole('tabpanel', { name: '抖音' }));
-    expect(await douyin.findByRole('button', { name: '扫码绑定' })).toBeTruthy();
+    expect(await douyin.findByRole('button', { name: '店铺绑定' })).toBeTruthy();
     HTMLElement.prototype.scrollIntoView = vi.fn();
     douyin.getByRole('combobox', { name: '报表类型' }).focus();
     await user.keyboard('{Enter}');
@@ -103,7 +102,7 @@ describe('ShopSyncPage', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('tab', { name: '天猫' }));
     const tmall = within(screen.getByRole('tabpanel', { name: '天猫' }));
-    expect(await tmall.findByRole('button', { name: '新增店铺' })).toBeTruthy();
+    expect(await tmall.findByRole('button', { name: '店铺绑定' })).toBeTruthy();
     expect(tmall.getByRole('button', { name: '同步订单和退款' })).toBeTruthy();
     expect(tmall.queryByRole('button', { name: '设置' })).toBeNull();
   });
@@ -176,7 +175,7 @@ describe('ShopSyncPage', () => {
     ));
     vi.mocked(api.post).mockResolvedValue(scanning);
     render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
-    const bind = await screen.findByRole('button', { name: '扫码绑定' });
+    const bind = await screen.findByRole('button', { name: '店铺绑定' });
     await waitFor(() => expect((bind as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByRole('textbox', { name: '千牛店铺名称' })).toBeNull();
     await userEvent.click(bind);

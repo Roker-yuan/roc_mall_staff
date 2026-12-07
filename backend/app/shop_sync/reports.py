@@ -179,9 +179,9 @@ def artifact_path(root: Path, run_id: str, report: ShopReport) -> Path:
     return root / "reports" / run_id / f"{report.kind}-{report.sha256}{report.extension}"
 
 
-def _check_douyin_report(path: Path) -> None:
+def _check_original_report(path: Path, platform_name: str) -> None:
     if not 0 < path.stat().st_size <= MAX_REPORT_BYTES:
-        raise ReportError("抖店报表为空或超过 25 MB，请检查下载结果或缩短日期范围")
+        raise ReportError(f"{platform_name}报表为空或超过 25 MB，请检查下载结果或缩短日期范围")
     extension = path.suffix.lower()
     try:
         if extension in {".zip", ".xlsx"}:
@@ -202,8 +202,8 @@ def _check_douyin_report(path: Path) -> None:
             if len(header) > 1 and any(value.strip() for value in header):
                 return
     except (BadZipFile, csv.Error, UnicodeError) as exc:
-        raise ReportError("无法识别抖店报表，请重新下载") from exc
-    raise ReportError("请下载抖店生成的 CSV、Excel 或包含报表的 ZIP 文件")
+        raise ReportError(f"无法识别{platform_name}报表，请重新下载") from exc
+    raise ReportError(f"请下载{platform_name}生成的 CSV、Excel 或包含报表的 ZIP 文件")
 
 
 def import_report(
@@ -214,10 +214,11 @@ def import_report(
     staged: Path,
     columns: dict[str, str],
 ) -> None:
-    if run.platform == ShopPlatform.DOUYIN:
+    if run.platform in (ShopPlatform.DOUYIN, ShopPlatform.JD):
         # Merchant exports can be encrypted. Keep the original file and let
         # the merchant open it using the password sent by the platform.
-        _check_douyin_report(staged)
+        platform_name = "抖店" if run.platform == ShopPlatform.DOUYIN else "京东"
+        _check_original_report(staged, platform_name)
         records = {}
     elif kind == ReportKind.QUICK_ACCOUNTANT_ORDERS:
         try:

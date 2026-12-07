@@ -135,7 +135,7 @@ def test_platform_catalog_and_isolated_collection_queues(service, platform):
 
     params = {"platform": platform}
     catalog = request(client, "GET", f"platforms/{platform}").json()
-    assert catalog["id"] == platform and not catalog["collection_enabled"]
+    assert catalog["id"] == platform and catalog["collection_enabled"] == (platform == ShopPlatform.JD)
     assert catalog["binding_enabled"] == (platform == ShopPlatform.JD)
     assert [item["id"] for item in catalog["report_groups"]] == ["orders", "refunds", "sales", "promotion", "costs"]
     assert [shop["profile_id"] for shop in request(client, "GET", "connections").json()] == [tmall_id]
@@ -146,7 +146,10 @@ def test_platform_catalog_and_isolated_collection_queues(service, platform):
     assert request(client, "GET", "bindings/current", params=params).json()["id"] == binding_id
     assert request(client, "GET", f"connections/{other_id}/tmall-settings").status_code == 404
 
-    routes = [("runs", {**DATE_WINDOW, "connection_id": other_id}), (f"runs/{run_id}/retry", None)]
+    report_routes = [("runs", {**DATE_WINDOW, "connection_id": other_id}), (f"runs/{run_id}/retry", None)]
+    routes = []
+    for resource, body in report_routes:
+        assert request(client, "POST", resource, params=params, json=body).status_code == (422 if platform == ShopPlatform.JD else 409)
     if platform == ShopPlatform.JD:
         assert request(client, "POST", "bindings", params=params).json()["id"] == binding_id
         assert request(client, "POST", "connection/login", params=params, json={"shop_name": name}).status_code == 422
@@ -837,7 +840,15 @@ def test_spreadsheet_reports_import_and_keep_original_file(service, extension):
 
 
 @pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")
-def test_jd_native_binding_allows_official_security_redirect_and_reuses_session(service, native_browser):
+@pytest.mark.parametrize(("kind", "dimension"), [
+    (ReportKind.JD_SHANGZHI_PRODUCTS, "SKU"),
+    (ReportKind.JD_SHANGZHI_PRODUCTS_SPU, "SPU"),
+    (ReportKind.JD_ORDERS, "订单号"),
+])
+def test_jd_native_binding_allows_official_security_popup_and_reuses_session(service, native_browser, kind, dimension):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
     client, engine, root = service
     project = Path(__file__).parents[2] / "shop-sync-electron"
     browser = native_browser(project / "test-fixture-jd.cjs", project / "jd.example.json")
@@ -850,13 +861,29 @@ def test_jd_native_binding_allows_official_security_redirect_and_reuses_session(
     assert binding["state"] == BindingState.SUCCEEDED, binding["error"]
     shop, = request(client, "GET", "connections", params=params).json()
     assert shop["account_name"] == "测试账号"
+    assert shop["shop_name"] == "京东自营业务测试店"
     profile = root / "profiles" / shop["profile_id"]
+    browser.close_profile(profile)
     assert request(client, "POST", "connection/open", params=params, json={"connection_id": shop["profile_id"]}).status_code == 202
     cycle(worker, engine)
     assert request(client, "GET", "connections", params=params).json()[0]["login_state"] == LoginState.CONNECTED
     assert (profile / "fixture-security.visits").read_text() == "1"
     with pytest.raises(LoginRequired, match="当前京麦店铺与绑定店铺不一致"):
         browser({"profile": str(profile), "operation": "open", "identity": "2:999"})
+
+    yesterday = (datetime.now(ZoneInfo("Asia/Shanghai")).date() - timedelta(days=1)).isoformat()
+    queued = request(client, "POST", "runs", params=params, json={
+        "connection_id": shop["profile_id"], "report_kind": kind, "start_date": yesterday, "end_date": yesterday,
+    })
+    assert queued.status_code == 202
+    cycle(worker, engine)
+    run, = request(client, "GET", "runs", params=params).json()
+    assert run["status"] == RunState.SUCCEEDED, run["error"]
+    assert run["reports"] == [{"kind": kind, "row_count": 0, "extension": ".csv"}]
+    archived = request(client, "GET", f"runs/{run['id']}/reports/{kind}", params=params)
+    assert archived.status_code == 200
+    amount = "实付金额" if kind == ReportKind.JD_ORDERS else "成交金额"
+    assert archived.content.decode() == f"{dimension},{amount}\n101,23\n"
 
 
 @pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")
@@ -918,22 +945,16 @@ def test_douyin_native_binding_reuses_session_and_archives_original_reports(serv
 
 
 @pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")
-def test_macos_douyin_reports_from_saved_session(service, native_browser, monkeypatch):
-    from types import SimpleNamespace
-
-    from app.shop_sync import catalog
-
+def test_macos_douyin_reports_from_saved_session(service, native_browser):
     client, engine, root = service
-    monkeypatch.setattr(catalog, "sys", SimpleNamespace(platform="darwin"))
-    monkeypatch.setattr(catalog, "is_frozen", lambda: True)
     definitions = request(client, "GET", "platforms").json()
     assert {item["id"]: item["report_kinds"] for item in definitions if item["binding_enabled"]} == {
         "tmall": ["orders", "refunds", "product_ranking", "marketing_content", "marketing_sitewide_cost_ratio",
                   "quick_accountant_orders"],
         "douyin": ["orders", "refunds", "douyin_product_list", "douyin_alliance_orders", "douyin_leader_data"],
+        "jd": ["jd_shangzhi_products", "jd_shangzhi_products_spu", "jd_orders"],
     }
-    for platform in ("jd", "pinduoduo"):
-        assert request(client, "POST", "bindings", params={"platform": platform}).status_code == 409
+    assert request(client, "POST", "bindings", params={"platform": "pinduoduo"}).status_code == 409
 
     project = Path(__file__).parents[2] / "shop-sync-electron"
     browser = native_browser(project / "test-fixture-douyin.cjs", project / "douyin.example.json")
@@ -979,12 +1000,10 @@ def test_macos_quick_accountant_uses_the_bound_shop_and_archives_workbook(servic
 
     from cryptography.fernet import Fernet
 
-    from app.shop_sync import catalog, protected_settings, worker as worker_module
+    from app.shop_sync import protected_settings, worker as worker_module
 
     client, engine, root = service
     mac = SimpleNamespace(platform="darwin")
-    monkeypatch.setattr(catalog, "sys", mac)
-    monkeypatch.setattr(catalog, "is_frozen", lambda: True)
     monkeypatch.setattr(worker_module, "sys", mac)
     monkeypatch.setattr(protected_settings, "sys", mac)
     cipher = Fernet(Fernet.generate_key())
@@ -1031,7 +1050,7 @@ def test_macos_quick_accountant_uses_the_bound_shop_and_archives_workbook(servic
 def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    from app.shop_sync import catalog, worker
+    from app.shop_sync import worker
 
     contents = tmp_path / "StaffDeck.app" / "Contents"
     executable = contents / "MacOS" / "staffdeck"
@@ -1046,8 +1065,6 @@ def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypa
     config.write_text("{}", encoding="utf-8")
 
     mac = SimpleNamespace(platform="darwin", executable=str(executable))
-    monkeypatch.setattr(catalog, "sys", mac)
-    monkeypatch.setattr(catalog, "is_frozen", lambda: True)
     monkeypatch.setattr(worker, "sys", mac)
     calls = []
     monkeypatch.setattr(worker, "_run_worker", lambda *args, **kwargs: calls.append((args, kwargs)))
@@ -1056,7 +1073,7 @@ def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypa
 
     ((binary, directory, settings_file, settings, _stop), options), = calls
     assert (binary, directory, settings_file, settings) == (str(electron), project, config, {})
-    assert options == {"additional_platforms": (ShopPlatform.DOUYIN,), "embedded": True}
+    assert options == {"additional_platforms": (ShopPlatform.DOUYIN, ShopPlatform.JD), "embedded": True}
 
 
 @pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")

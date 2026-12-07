@@ -2,5 +2,6 @@
   "platform": "jd",
   "origin": "https://shop.jd.com",
   "loginOrigins": ["https://passport.shop.jd.com", "https://passport.jd.com", "https://sso.jd.com", "https://aq.jd.com"],
+  "workbenchOrigins": ["https://jzt.jd.com", "https://sz.jd.com", "https://jdsz.jd.com", "https://wares-jdm.jd.com"],
   "homePath": "/"
 }

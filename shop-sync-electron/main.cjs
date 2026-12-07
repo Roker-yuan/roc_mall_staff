@@ -65,7 +65,7 @@ async function respond(line, profileSession, verificationFile) {
     } else if (config.platform === "douyin") {
       result = await runDouyin(request, config, profileSession, progress, { openWindow, beginDownload, waitFor, fail });
     } else if (config.platform === "jd") {
-      result = await runJD(request, config, profileSession, progress, { openWindow, waitFor, fail });
+      result = await runJD(request, config, profileSession, progress, { openWindow, beginDownload, waitFor, fail });
     } else {
       result = await runCommand(request, config, profileSession, verificationFile, progress);
     }

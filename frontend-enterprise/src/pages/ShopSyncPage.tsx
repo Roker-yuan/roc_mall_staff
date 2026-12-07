@@ -73,6 +73,9 @@ const reportHint: Record<ReportSelection, string> = {
   [ShopReportKind.Content]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
   [ShopReportKind.SitewideCostRatio]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
   [ShopReportKind.QuickAccountantOrders]: '按付款时间采集。已保存导出密码时，快计师会自动完成验证。',
+  [ShopReportKind.JDShangzhiProducts]: '按 SKU 汇总成交明细，归档商智原始文件。请选择截至昨天的 1 天、7 天或 30 天。',
+  [ShopReportKind.JDOrders]: '按北京时间的下单时间采集全部订单状态，归档京麦原始文件。加密文件使用京麦提供的密码打开。',
+  [ShopReportKind.JDShangzhiProductsSPU]: '按商品汇总各规格的成交指标。请选择截至昨天的 1 天、7 天或 30 天。',
 };
 const tmallBindingSteps: Partial<Record<ShopBindingState, [string, number]>> = {
   [ShopBindingState.Queued]: ['等待采集器', 10],
@@ -172,9 +175,10 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
   const platformLabel = tmall ? '天猫' : douyin ? '抖音' : '京东';
   const query = tmall ? tenant : `${tenant}&platform=${platform}`;
   const bindingSteps = tmall ? tmallBindingSteps : douyin ? douyinBindingSteps : jdBindingSteps;
-  const reports = (douyin ? douyinReports : tmallReports).filter((kind) => kind === 'transactions'
+  const reports = (jd ? reportKinds : douyin ? douyinReports : tmallReports).filter((kind) => kind === 'transactions'
     ? reportKinds.includes(ShopReportKind.Orders) && reportKinds.includes(ShopReportKind.Refunds)
     : reportKinds.includes(kind));
+  const supportsCollection = reports.length > 0;
   const [connections, setConnections] = useState<Connection[]>([]);
   const [selectedStore, setSelectedStore] = useState('');
   const [binding, setBinding] = useState<Binding | null>(null);
@@ -207,7 +211,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
       try {
         const [nextConnections, nextHistory, nextBinding] = await Promise.all([
           api.get<Connection[]>(`${endpoint}/connections${query}`),
-          selectedStore && !jd
+          selectedStore && supportsCollection
             ? api.get<RunHistory>(`${endpoint}/runs/history${query}&${historyKey}`)
             : Promise.resolve(emptyHistory),
           api.get<Binding | null>(`${endpoint}/bindings/current${query}`),
@@ -247,7 +251,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [active, selectedStore, historyKey, filters, page, revision, query, bindingSteps, jd]);
+  }, [active, selectedStore, historyKey, filters, page, revision, query, bindingSteps, supportsCollection]);
 
   const connection = connections.find((row) => row.profile_id === selectedStore);
   const storeSnapshot = snapshot?.store === selectedStore ? snapshot : undefined;
@@ -351,8 +355,11 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
   const canLogin = Boolean(connection && storeReady && !loginPending && !openingShop && !busy && !submitting && !bindingStep);
   const canCollect = Boolean(connected && storeReady && !openingShop && !activeRun && !submitting && !bindingStep);
   const singleDayReport = reportSelection === ShopReportKind.DouyinProductList;
-  const formValid = Boolean(startDate && endDate && startDate <= endDate && (!singleDayReport || startDate === endDate));
   const today = Date.now();
+  const needsShangzhiDates = reportSelection === ShopReportKind.JDShangzhiProducts || reportSelection === ShopReportKind.JDShangzhiProductsSPU;
+  const shangzhiRange = !needsShangzhiDates
+    || (endDate === shanghaiDay(1, today) && datePresets.some(([days]) => startDate === shanghaiDay(days, today)));
+  const formValid = Boolean(startDate && endDate && startDate <= endDate && (!singleDayReport || startDate === endDate) && shangzhiRange);
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -401,7 +408,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
           <Button type="button" variant={connection ? 'ghost' : 'default'}
             disabled={loading || submitting || Boolean(bindingStep)} onClick={() => void bindShop()}>
             <Plus aria-hidden="true" />
-            {bindingStep ? '正在绑定' : connections.length ? '新增店铺' : '扫码绑定'}
+            {bindingStep ? '正在绑定' : '店铺绑定'}
           </Button>
         </div>
 
@@ -424,7 +431,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
         )}
       </section>
 
-      {!jd && <section aria-labelledby={`${platform}-collect-heading`} className="grid overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-[minmax(0,1fr)_17rem]">
+      {supportsCollection && <section aria-labelledby={`${platform}-collect-heading`} className="grid overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-[minmax(0,1fr)_17rem]">
         <form onSubmit={sync} className="min-w-0 px-5 py-4 sm:px-6 sm:py-5">
           <h2 id={`${platform}-collect-heading`} className="mb-4 text-base font-semibold">发起采集</h2>
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
@@ -476,7 +483,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
             </Button>
             <p id={`${platform}-report-hint`} className="min-w-44 flex-1 text-xs leading-relaxed text-muted-foreground">
               {!loading && !connected
-                ? (connection ? '完成登录后可发起采集。' : '扫码绑定店铺后可发起采集。')
+                ? (connection ? '完成登录后可发起采集。' : '完成店铺绑定后可发起采集。')
                 : reportHint[reportSelection]}
             </p>
           </div>
@@ -520,7 +527,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
         </p>
       )}
 
-      {jd ? <p className="px-1 text-sm text-muted-foreground">京东订单和售后报表待联调。</p> : <ShopSyncHistory
+      {supportsCollection ? <ShopSyncHistory
         platform={platform} reports={reports}
         history={history} hasShop={Boolean(connection)} loading={loading || Boolean(connection && !historyLoaded && !pollError)}
         status={historyStatus} report={historyReport} page={page} locked={submitting}
@@ -531,7 +538,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
         onDownload={(run, report) => void download(run, report)}
         onRetry={(run) => void retry(run)}
         onLogin={() => void openLogin()}
-      />}
+      /> : <p className="px-1 text-sm text-muted-foreground">当前平台尚未开放报表采集。</p>}
     </div>
   );
 }

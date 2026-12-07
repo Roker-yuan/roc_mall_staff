@@ -109,7 +109,7 @@ COLLECTOR="$REPO/$COLLECTOR"
 lipo "$COLLECTOR/Contents/MacOS/Electron" -verify_arch "$ARCH"
 COLLECTOR_RESOURCES="$COLLECTOR/Contents/Resources"
 mkdir -p "$COLLECTOR_RESOURCES/app"
-for name in package.json entry.cjs main.cjs douyin.cjs douyin-orders.cjs jd.cjs quick-accountant.cjs tmall.example.json douyin.example.json; do
+for name in package.json entry.cjs main.cjs douyin.cjs douyin-orders.cjs jd.cjs jd-orders.cjs jd-shangzhi.cjs quick-accountant.cjs tmall.example.json douyin.example.json jd.example.json; do
   cp "shop-sync-electron/$name" "$COLLECTOR_RESOURCES/app/$name"
 done
 rm -f "$COLLECTOR_RESOURCES/default_app.asar"

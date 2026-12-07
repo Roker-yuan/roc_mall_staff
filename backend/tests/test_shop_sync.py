@@ -135,8 +135,8 @@ def test_platform_catalog_and_isolated_collection_queues(service, platform):
 
     params = {"platform": platform}
     catalog = request(client, "GET", f"platforms/{platform}").json()
-    assert catalog["id"] == platform and not catalog["collection_enabled"]
-    assert catalog["binding_enabled"] == (platform == ShopPlatform.JD)
+    assert catalog["id"] == platform and catalog["collection_enabled"] == (platform == ShopPlatform.PINDUODUO)
+    assert catalog["binding_enabled"]
     assert [item["id"] for item in catalog["report_groups"]] == ["orders", "refunds", "sales", "promotion", "costs"]
     assert [shop["profile_id"] for shop in request(client, "GET", "connections").json()] == [tmall_id]
     assert [shop["profile_id"] for shop in request(client, "GET", "connections", params=params).json()] == [other_id]
@@ -146,15 +146,15 @@ def test_platform_catalog_and_isolated_collection_queues(service, platform):
     assert request(client, "GET", "bindings/current", params=params).json()["id"] == binding_id
     assert request(client, "GET", f"connections/{other_id}/tmall-settings").status_code == 404
 
-    routes = [("runs", {**DATE_WINDOW, "connection_id": other_id}), (f"runs/{run_id}/retry", None)]
+    routes = [("connection/open", {"connection_id": other_id})]
     if platform == ShopPlatform.JD:
-        assert request(client, "POST", "bindings", params=params).json()["id"] == binding_id
-        assert request(client, "POST", "connection/login", params=params, json={"shop_name": name}).status_code == 422
-        assert request(client, "POST", "connection/login", params=params,
-                       json={"connection_id": other_id, "shop_name": name}).status_code == 202
+        routes.extend([("runs", {**DATE_WINDOW, "connection_id": other_id}), (f"runs/{run_id}/retry", None)])
     else:
-        routes.extend([("bindings", None), ("connection/login", {"shop_name": name})])
-    routes.append(("connection/open", {"connection_id": other_id}))
+        assert request(client, "POST", "runs", params=params, json={**DATE_WINDOW, "connection_id": other_id}).status_code == 422
+    assert request(client, "POST", "bindings", params=params).json()["id"] == binding_id
+    assert request(client, "POST", "connection/login", params=params, json={"shop_name": name}).status_code == 422
+    assert request(client, "POST", "connection/login", params=params,
+                   json={"connection_id": other_id, "shop_name": name}).status_code == 202
     for resource, body in routes:
         assert request(client, "POST", resource, params=params, json=body).status_code == 409
     assert request(client, "POST", "connection/open", json={"connection_id": other_id}).status_code == 404
@@ -860,6 +860,44 @@ def test_jd_native_binding_allows_official_security_redirect_and_reuses_session(
 
 
 @pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")
+def test_native_pinduoduo_binding_reuses_the_verified_shop_session_and_archives_reports(service, native_browser):
+    client, engine, root = service
+    project = Path(__file__).parents[2] / "shop-sync-electron"
+    browser = native_browser(project / "test-fixture-pinduoduo.cjs", project / "pinduoduo.example.json")
+    platform = ShopPlatform.PINDUODUO
+    worker = ShopWorker(root, browser, {}, platform=platform)
+    params = {"platform": platform}
+
+    assert request(client, "POST", "bindings", params=params).status_code == 202
+    cycle(worker, engine)
+    binding = request(client, "GET", "bindings/current", params=params).json()
+    assert binding["state"] == BindingState.SUCCEEDED, binding["error"]
+    shop, = request(client, "GET", "connections", params=params).json()
+    assert shop["shop_name"] == "拼多多测试店"
+    profile = root / "profiles" / shop["profile_id"]
+
+    assert request(client, "POST", "connection/open", params=params, json={"connection_id": shop["profile_id"]}).status_code == 202
+    cycle(worker, engine)
+    assert request(client, "GET", "connections", params=params).json()[0]["login_state"] == LoginState.CONNECTED
+    with pytest.raises(LoginRequired, match="当前拼多多店铺与绑定店铺不一致"):
+        browser({"profile": str(profile), "operation": "open", "identity": "999"})
+
+    kinds = request(client, "GET", f"platforms/{platform}").json()["report_kinds"]
+    assert set(kinds) == {"orders", "refunds", "pinduoduo_products", "pinduoduo_promotion", "pinduoduo_funds"}
+    for kind in kinds:
+        submitted = request(client, "POST", "runs", params=params,
+                            json={**DATE_WINDOW, "report_kind": kind, "connection_id": shop["profile_id"]})
+        assert submitted.status_code == 202, submitted.text
+        run_id = submitted.json()["id"]
+        cycle(worker, engine)
+        run = next(row for row in request(client, "GET", "runs", params=params).json() if row["id"] == run_id)
+        assert run["status"] == RunState.SUCCEEDED, run["error"]
+        report = request(client, "GET", f"runs/{run_id}/reports/{kind}", params=params)
+        assert report.status_code == 200
+        assert report.text == f"报表类型,金额\n{kind},15.25\n"
+
+
+@pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")
 def test_douyin_native_binding_reuses_session_and_archives_original_reports(service, native_browser):
     client, engine, root = service
     project = Path(__file__).parents[2] / "shop-sync-electron"
@@ -931,9 +969,9 @@ def test_macos_douyin_reports_from_saved_session(service, native_browser, monkey
         "tmall": ["orders", "refunds", "product_ranking", "marketing_content", "marketing_sitewide_cost_ratio",
                   "quick_accountant_orders"],
         "douyin": ["orders", "refunds", "douyin_product_list", "douyin_alliance_orders", "douyin_leader_data"],
+        "pinduoduo": ["orders", "refunds", "pinduoduo_products", "pinduoduo_promotion", "pinduoduo_funds"],
     }
-    for platform in ("jd", "pinduoduo"):
-        assert request(client, "POST", "bindings", params={"platform": platform}).status_code == 409
+    assert request(client, "POST", "bindings", params={"platform": "jd"}).status_code == 409
 
     project = Path(__file__).parents[2] / "shop-sync-electron"
     browser = native_browser(project / "test-fixture-douyin.cjs", project / "douyin.example.json")
@@ -1056,7 +1094,7 @@ def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypa
 
     ((binary, directory, settings_file, settings, _stop), options), = calls
     assert (binary, directory, settings_file, settings) == (str(electron), project, config, {})
-    assert options == {"additional_platforms": (ShopPlatform.DOUYIN,), "embedded": True}
+    assert options == {"additional_platforms": (ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO), "embedded": True}
 
 
 @pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")

@@ -65,7 +65,9 @@ if sys.platform == "darwin":
 
 if sys.platform == "win32":
     shop_sync = REPO / "shop-sync-electron"
-    for name in ("package.json", "desktop.cjs", "entry.cjs", "main.cjs", "tmall.example.json", "douyin.cjs", "douyin-orders.cjs", "douyin.example.json", "jd.cjs", "jd.example.json"):
+    for name in ("package.json", "desktop.cjs", "entry.cjs", "main.cjs", "tmall.example.json",
+                 "douyin.cjs", "douyin-orders.cjs", "douyin.example.json", "jd.cjs", "jd.example.json",
+                 "pinduoduo.cjs", "pinduoduo.example.json"):
         datas.append((str(shop_sync / name), "shop-sync-electron"))
 
 if sys.platform == "win32":

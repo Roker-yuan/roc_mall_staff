@@ -13,10 +13,10 @@ import { ShopBindingState, ShopLoginState, ShopPlatform, ShopReportKind, ShopRun
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
 import type { BadgeTone } from './scheduled-tasks/shared';
 import TmallShopSettings from './TmallShopSettings';
-import ShopPlatformPreview, { type ReportGroup } from './ShopPlatformPreview';
+import ShopPlatformPreview, { ShopReportPlan, type ReportGroup } from './ShopPlatformPreview';
 import ShopSyncHistory from './ShopSyncHistory';
 import {
-  HISTORY_PAGE_SIZE, douyinReports, emptyHistory, externalReports, periodText, reportName, runBadge, shanghaiDay,
+  HISTORY_PAGE_SIZE, douyinReports, emptyHistory, externalReports, periodText, pinduoduoReports, reportName, runBadge, shanghaiDay,
   type HistoryStatus, type ReportSelection, type RunHistory, type ShopReport, type ShopRun,
 } from './shopSyncReports';
 
@@ -73,6 +73,9 @@ const reportHint: Record<ReportSelection, string> = {
   [ShopReportKind.Content]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
   [ShopReportKind.SitewideCostRatio]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
   [ShopReportKind.QuickAccountantOrders]: '按付款时间采集。已保存导出密码时，快计师会自动完成验证。',
+  [ShopReportKind.PinduoduoProducts]: '在数据中心的「商品数据」选定日期，下载商品经营报表。',
+  [ShopReportKind.PinduoduoPromotion]: '在推广后台按所选日期生成商品推广报表，再下载对应原文件。',
+  [ShopReportKind.PinduoduoFunds]: '在对账中心的「货款账户 → 货款明细」按所选日期查询并下载。',
 };
 const tmallBindingSteps: Partial<Record<ShopBindingState, [string, number]>> = {
   [ShopBindingState.Queued]: ['等待采集器', 10],
@@ -90,6 +93,18 @@ const jdBindingSteps: typeof tmallBindingSteps = {
   ...tmallBindingSteps,
   [ShopBindingState.Opening]: ['正在打开京麦登录窗口', 25],
   [ShopBindingState.WaitingScan]: ['请在京麦窗口登录要绑定的店铺', 50],
+};
+const pinduoduoBindingSteps: typeof tmallBindingSteps = {
+  ...tmallBindingSteps,
+  [ShopBindingState.Opening]: ['正在打开拼多多商家后台', 25],
+  [ShopBindingState.WaitingScan]: ['请在拼多多商家后台登录要绑定的店铺', 50],
+  [ShopBindingState.Identifying]: ['正在核验店铺。如未自动跳转，请打开「店铺管理 → 店铺信息」', 70],
+};
+const shopPortals = {
+  [ShopPlatform.Tmall]: { name: '千牛', bindingSteps: tmallBindingSteps },
+  [ShopPlatform.Douyin]: { name: '抖店', bindingSteps: douyinBindingSteps },
+  [ShopPlatform.JD]: { name: '京麦', bindingSteps: jdBindingSteps },
+  [ShopPlatform.Pinduoduo]: { name: '拼多多商家后台', bindingSteps: pinduoduoBindingSteps },
 };
 
 function errorText(error: unknown) {
@@ -138,9 +153,9 @@ export default function ShopSyncPage({ onLogout }: { onLogout: () => void }) {
           </TabsList>
           {catalog ? platforms.map(({ id, label }) => {
             const definition = catalog.find((item) => item.id === id);
-            return definition?.binding_enabled && id !== ShopPlatform.Pinduoduo ? (
+            return definition?.binding_enabled ? (
               <TabsContent key={id} forceMount value={id} hidden={platform !== id}>
-                <ConnectedShopSync active={platform === id} platform={id} reportKinds={definition.report_kinds} />
+                <ConnectedShopSync active={platform === id} definition={definition} platformLabel={label} />
               </TabsContent>
             ) : (
               <TabsContent key={id} value={id}>
@@ -162,17 +177,17 @@ export default function ShopSyncPage({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-function ConnectedShopSync({ active, platform, reportKinds }: {
-  active: boolean; platform: Exclude<ShopPlatform, ShopPlatform.Pinduoduo>; reportKinds: ShopReportKind[];
+function ConnectedShopSync({ active, definition, platformLabel }: {
+  active: boolean; definition: PlatformDefinition; platformLabel: string;
 }) {
+  const { id: platform, collection_enabled: collectionEnabled, report_kinds: reportKinds } = definition;
   const tmall = platform === ShopPlatform.Tmall;
   const douyin = platform === ShopPlatform.Douyin;
   const jd = platform === ShopPlatform.JD;
-  const portalName = tmall ? '千牛' : douyin ? '抖店' : '京麦';
-  const platformLabel = tmall ? '天猫' : douyin ? '抖音' : '京东';
+  const pinduoduo = platform === ShopPlatform.Pinduoduo;
+  const { name: portalName, bindingSteps } = shopPortals[platform];
   const query = tmall ? tenant : `${tenant}&platform=${platform}`;
-  const bindingSteps = tmall ? tmallBindingSteps : douyin ? douyinBindingSteps : jdBindingSteps;
-  const reports = (douyin ? douyinReports : tmallReports).filter((kind) => kind === 'transactions'
+  const reports = (pinduoduo ? pinduoduoReports : douyin ? douyinReports : tmallReports).filter((kind) => kind === 'transactions'
     ? reportKinds.includes(ShopReportKind.Orders) && reportKinds.includes(ShopReportKind.Refunds)
     : reportKinds.includes(kind));
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -207,7 +222,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
       try {
         const [nextConnections, nextHistory, nextBinding] = await Promise.all([
           api.get<Connection[]>(`${endpoint}/connections${query}`),
-          selectedStore && !jd
+          selectedStore && collectionEnabled
             ? api.get<RunHistory>(`${endpoint}/runs/history${query}&${historyKey}`)
             : Promise.resolve(emptyHistory),
           api.get<Binding | null>(`${endpoint}/bindings/current${query}`),
@@ -247,7 +262,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [active, selectedStore, historyKey, filters, page, revision, query, bindingSteps, jd]);
+  }, [active, selectedStore, historyKey, filters, page, revision, query, bindingSteps, collectionEnabled]);
 
   const connection = connections.find((row) => row.profile_id === selectedStore);
   const storeSnapshot = snapshot?.store === selectedStore ? snapshot : undefined;
@@ -353,6 +368,13 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
   const singleDayReport = reportSelection === ShopReportKind.DouyinProductList;
   const formValid = Boolean(startDate && endDate && startDate <= endDate && (!singleDayReport || startDate === endDate));
   const today = Date.now();
+  let selectedReportHint = reportHint[reportSelection];
+  if (pinduoduo && reportSelection === ShopReportKind.Orders) {
+    selectedReportHint = '在「全部订单」按所选日期查询，批量导出时选择「对账报表」，然后下载。';
+  }
+  if (pinduoduo && reportSelection === ShopReportKind.Refunds) {
+    selectedReportHint = '在售后工作台按申请时间查询，再批量导出并下载。';
+  }
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -360,7 +382,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 id={`${platform}-shop-heading`} className="text-lg font-semibold">{platformLabel}店铺</h1>
           <StatusBadge tone={loginStatus[login][0]}>{loading ? '读取中' : loginStatus[login][1]}</StatusBadge>
-          {connected && (
+          {connected && (!pinduoduo || connection?.account_name) && (
             <p className="text-xs text-muted-foreground">
               登录账号 <span className="font-medium text-foreground">{connection?.account_name || '重新登录后显示'}</span>
             </p>
@@ -401,7 +423,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
           <Button type="button" variant={connection ? 'ghost' : 'default'}
             disabled={loading || submitting || Boolean(bindingStep)} onClick={() => void bindShop()}>
             <Plus aria-hidden="true" />
-            {bindingStep ? '正在绑定' : connections.length ? '新增店铺' : '扫码绑定'}
+            {bindingStep ? '正在绑定' : pinduoduo ? '店铺绑定' : connections.length ? '新增店铺' : '扫码绑定'}
           </Button>
         </div>
 
@@ -424,7 +446,7 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
         )}
       </section>
 
-      {!jd && <section aria-labelledby={`${platform}-collect-heading`} className="grid overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-[minmax(0,1fr)_17rem]">
+      {collectionEnabled && <section aria-labelledby={`${platform}-collect-heading`} className="grid overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-[minmax(0,1fr)_17rem]">
         <form onSubmit={sync} className="min-w-0 px-5 py-4 sm:px-6 sm:py-5">
           <h2 id={`${platform}-collect-heading`} className="mb-4 text-base font-semibold">发起采集</h2>
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
@@ -471,13 +493,13 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-3">
             <Button type="submit" size="lg" disabled={!canCollect || !formValid} aria-describedby={`${platform}-report-hint`}>
               <FileDown aria-hidden="true" />
-              {douyin && reportSelection === ShopReportKind.Orders ? '自动采集订单'
+              {pinduoduo ? '打开导出窗口' : douyin && reportSelection === ShopReportKind.Orders ? '自动采集订单'
                 : reportSelection === 'transactions' ? '同步订单和退款' : '采集所选报表'}
             </Button>
             <p id={`${platform}-report-hint`} className="min-w-44 flex-1 text-xs leading-relaxed text-muted-foreground">
               {!loading && !connected
                 ? (connection ? '完成登录后可发起采集。' : '扫码绑定店铺后可发起采集。')
-                : reportHint[reportSelection]}
+                : selectedReportHint}
             </p>
           </div>
         </form>
@@ -499,7 +521,8 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
                 {task.status === ShopRunState.WaitingExportPassword && <p className="text-xs leading-relaxed text-muted-foreground">请在快计师弹窗输入导出密码并确认。</p>}
                 {task.status === ShopRunState.WaitingPlatformDownload && (
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    请在抖店窗口完成下载验证，StaffDeck 会继续下载并归档。
+                    {pinduoduo ? '请在拼多多窗口核对店铺、报表类型和日期，下载后 StaffDeck 会归档原文件。'
+                      : '请在抖店窗口完成下载验证，StaffDeck 会继续下载并归档。'}
                   </p>
                 )}
                 {task.status === ShopRunState.WaitingLogin && <p className="text-xs leading-relaxed text-muted-foreground">用店铺上方的「重新登录并补跑」继续原任务。</p>}
@@ -520,7 +543,13 @@ function ConnectedShopSync({ active, platform, reportKinds }: {
         </p>
       )}
 
-      {jd ? <p className="px-1 text-sm text-muted-foreground">京东订单和售后报表待联调。</p> : <ShopSyncHistory
+      {pinduoduo && !collectionEnabled && definition.report_groups.length > 0 && (
+        <div className="rounded-xl border border-border bg-card">
+          <ShopReportPlan platform={platform} groups={definition.report_groups} />
+        </div>
+      )}
+      {jd && !collectionEnabled && <p className="px-1 text-sm text-muted-foreground">京东订单和售后报表待联调。</p>}
+      {collectionEnabled && <ShopSyncHistory
         platform={platform} reports={reports}
         history={history} hasShop={Boolean(connection)} loading={loading || Boolean(connection && !historyLoaded && !pollError)}
         status={historyStatus} report={historyReport} page={page} locked={submitting}

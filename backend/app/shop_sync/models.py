@@ -54,10 +54,14 @@ class ReportKind(StrEnum):
     DOUYIN_PRODUCT_LIST = "douyin_product_list"
     DOUYIN_ALLIANCE_ORDERS = "douyin_alliance_orders"
     DOUYIN_LEADER_DATA = "douyin_leader_data"
+    PINDUODUO_PRODUCTS = "pinduoduo_products"
+    PINDUODUO_PROMOTION = "pinduoduo_promotion"
+    PINDUODUO_FUNDS = "pinduoduo_funds"
 
 
 TRANSACTION_REPORTS = (ReportKind.ORDERS, ReportKind.REFUNDS)
 DOUYIN_OPERATION_REPORTS = (ReportKind.DOUYIN_PRODUCT_LIST, ReportKind.DOUYIN_ALLIANCE_ORDERS, ReportKind.DOUYIN_LEADER_DATA)
+PINDUODUO_OPERATION_REPORTS = (ReportKind.PINDUODUO_PRODUCTS, ReportKind.PINDUODUO_PROMOTION, ReportKind.PINDUODUO_FUNDS)
 REPORT_LABELS = {
     ReportKind.ORDERS: "订单",
     ReportKind.REFUNDS: "退款",
@@ -68,6 +72,9 @@ REPORT_LABELS = {
     ReportKind.DOUYIN_PRODUCT_LIST: "罗盘全域数据 · 商品列表",
     ReportKind.DOUYIN_ALLIANCE_ORDERS: "精选联盟订单",
     ReportKind.DOUYIN_LEADER_DATA: "团长数据（团长服务费）",
+    ReportKind.PINDUODUO_PRODUCTS: "拼多多商品报表",
+    ReportKind.PINDUODUO_PROMOTION: "拼多多推广报表",
+    ReportKind.PINDUODUO_FUNDS: "拼多多货款明细",
 }
 
 

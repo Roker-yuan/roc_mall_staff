@@ -1,0 +1,16 @@
+{
+  "platform": "pinduoduo",
+  "origin": "https://mms.pinduoduo.com",
+  "homePath": "/",
+  "shopLinkPath": "/mallcenter/mallinfo",
+  "shopPath": "/mallcenter/info/basic",
+  "reports": {
+    "orders": { "name": "订单对账报表", "path": "/orders/list", "paths": ["/orders"] },
+    "refunds": { "name": "退款售后报表", "path": "/aftersales/aftersale_list", "paths": ["/aftersales"] },
+    "pinduoduo_products": { "name": "商品经营报表", "path": "/sycm/goods_effect", "paths": ["/sycm/goods_effect"] },
+    "pinduoduo_promotion": {
+      "name": "推广报表", "origin": "https://yingxiao.pinduoduo.com", "path": "/tools/report/download", "paths": ["/tools/report"]
+    },
+    "pinduoduo_funds": { "name": "货款明细", "linkLabel": "对账中心" }
+  }
+}

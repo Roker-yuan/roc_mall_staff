@@ -37,6 +37,9 @@ export enum ShopReportKind {
   DouyinProductList = 'douyin_product_list',
   DouyinAllianceOrders = 'douyin_alliance_orders',
   DouyinLeaderData = 'douyin_leader_data',
+  PinduoduoProducts = 'pinduoduo_products',
+  PinduoduoPromotion = 'pinduoduo_promotion',
+  PinduoduoFunds = 'pinduoduo_funds',
 }
 export enum ShopPlatform {
   Tmall = 'tmall',

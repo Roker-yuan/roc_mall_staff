@@ -26,6 +26,8 @@ export const HISTORY_PAGE_SIZE = 8;
 export const emptyHistory: RunHistory = { items: [], total: 0, active_run: null, latest_run: null };
 export const transactionReports = [ShopReportKind.Orders, ShopReportKind.Refunds];
 export const douyinReports = [...transactionReports, ShopReportKind.DouyinProductList, ShopReportKind.DouyinAllianceOrders, ShopReportKind.DouyinLeaderData];
+export const pinduoduoReports = [ShopReportKind.PinduoduoProducts, ShopReportKind.Orders, ShopReportKind.PinduoduoPromotion,
+  ShopReportKind.Refunds, ShopReportKind.PinduoduoFunds];
 export const externalReports = [ShopReportKind.Products, ShopReportKind.Content, ShopReportKind.SitewideCostRatio, ShopReportKind.QuickAccountantOrders] as const;
 export type ReportSelection = 'transactions' | ShopReportKind;
 
@@ -39,6 +41,9 @@ export const reportLabel: Record<ShopReportKind, string> = {
   [ShopReportKind.DouyinProductList]: '罗盘全域数据 · 商品列表',
   [ShopReportKind.DouyinAllianceOrders]: '精选联盟订单',
   [ShopReportKind.DouyinLeaderData]: '团长数据（团长服务费）',
+  [ShopReportKind.PinduoduoProducts]: '商品经营报表',
+  [ShopReportKind.PinduoduoPromotion]: '推广报表',
+  [ShopReportKind.PinduoduoFunds]: '货款明细',
 };
 
 const statusLabels: Record<ShopRunState, [BadgeTone, string]> = {
@@ -54,6 +59,8 @@ const statusLabels: Record<ShopRunState, [BadgeTone, string]> = {
 export function reportName(kind: ShopReportKind, platform: ShopPlatform): string {
   if (platform === ShopPlatform.Douyin && kind === ShopReportKind.Orders) return '抖店订单报表';
   if (platform === ShopPlatform.Douyin && kind === ShopReportKind.Refunds) return '抖店售后报表';
+  if (platform === ShopPlatform.Pinduoduo && kind === ShopReportKind.Orders) return '订单对账报表';
+  if (platform === ShopPlatform.Pinduoduo && kind === ShopReportKind.Refunds) return '退款售后报表';
   return reportLabel[kind];
 }
 
@@ -61,8 +68,11 @@ export function runBadge(run: ShopRun, platform: ShopPlatform): [BadgeTone, stri
   if (platform === ShopPlatform.Douyin && run.status === ShopRunState.WaitingPlatformDownload) {
     return ['orange', '等待抖店验证'];
   }
+  if (platform === ShopPlatform.Pinduoduo && run.status === ShopRunState.WaitingPlatformDownload) {
+    return ['orange', '等待在拼多多下载'];
+  }
   return run.status === ShopRunState.Succeeded
-    && (platform === ShopPlatform.Douyin || externalReports.some((kind) => kind === run.report_kind))
+    && (platform === ShopPlatform.Douyin || platform === ShopPlatform.Pinduoduo || externalReports.some((kind) => kind === run.report_kind))
     ? ['green', '已归档'] : statusLabels[run.status];
 }
 

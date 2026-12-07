@@ -290,8 +290,9 @@ def request_login(
     platform: ShopPlatform = ShopPlatform.TMALL,
 ):
     _require_binding(platform)
-    if platform == ShopPlatform.JD and not request.connection_id:
-        raise HTTPException(422, "新增京东店铺请使用扫码绑定")
+    requires_binding = platform in {ShopPlatform.JD, ShopPlatform.PINDUODUO}
+    if requires_binding and not request.connection_id:
+        raise HTTPException(422, f"新增{platform_catalog()[platform].name}店铺请使用店铺绑定")
     shop_name = request.shop_name.strip()
     if not shop_name:
         raise HTTPException(422, "请选择要登录的店铺")
@@ -304,7 +305,7 @@ def request_login(
         shop_key=None if request.connection_id else key,
     )
     if row is None:
-        if platform == ShopPlatform.JD:
+        if requires_binding:
             raise HTTPException(404, "店铺不存在")
         row = ShopConnection(tenant_id=user.tenant_id, platform=platform, shop_name=shop_name, shop_key=key)
     elif row.shop_key != key:
@@ -403,8 +404,8 @@ def start_run(
     platform: ShopPlatform = ShopPlatform.TMALL,
 ):
     _require_collection(platform, request.report_kind)
-    if platform == ShopPlatform.DOUYIN and request.report_kind is None:
-        raise HTTPException(422, "请选择一份抖店报表")
+    if platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO} and request.report_kind is None:
+        raise HTTPException(422, "请选择一份报表")
     if request.end_date < request.start_date:
         raise HTTPException(422, "结束日期不能早于开始日期")
     if request.report_kind == ReportKind.DOUYIN_PRODUCT_LIST and request.start_date != request.end_date:

@@ -237,9 +237,9 @@ class ShopWorker:
             ShopRun.platform == self.platform,
             ShopRun.status.in_((RunState.RUNNING, RunState.WAITING_EXPORT_PASSWORD, RunState.WAITING_PLATFORM_DOWNLOAD)),
         )):
-            if self.platform == ShopPlatform.DOUYIN:
+            if self.platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO}:
                 run.status = RunState.FAILED
-                run.error = "上次抖店采集窗口已关闭，请补跑后下载报表"
+                run.error = f"上次{platform_catalog()[self.platform].name}采集窗口已关闭，请补跑后下载报表"
             else:
                 run.status = RunState.QUEUED
             db.add(run)
@@ -540,7 +540,7 @@ class ShopWorker:
                     })
                 else:
                     result = self.quick_accountant(command, waiting_for_password, password)
-            elif self.platform == ShopPlatform.DOUYIN:
+            elif self.platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO}:
                 def waiting_for_download(stage: str) -> None:
                     if stage == RunState.WAITING_PLATFORM_DOWNLOAD:
                         run.status = RunState.WAITING_PLATFORM_DOWNLOAD
@@ -602,7 +602,7 @@ def _serve_platform(
     *, embedded: bool = False,
 ) -> None:
     root = user_data_dir() / "shop-sync"
-    export_timeout = 540 if platform == ShopPlatform.DOUYIN else 240
+    export_timeout = 540 if platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO} else 240
     with ElectronBrowser(executable, project, config, export_timeout=export_timeout, stop=stop, embedded=embedded) as browser:
         if embedded and os.environ.get("STAFFDECK_VERIFY_SHOP_COLLECTOR") == "1":
             with tempfile.TemporaryDirectory(prefix="采集 验证-", dir=root) as directory:
@@ -627,7 +627,7 @@ def _serve_platform(
 
 def _run_worker(
     executable: str, project: Path, config: Path, settings: dict, stop: Event,
-    *, additional_platforms: tuple[ShopPlatform, ...] = (ShopPlatform.DOUYIN, ShopPlatform.JD),
+    *, additional_platforms: tuple[ShopPlatform, ...] = (ShopPlatform.DOUYIN, ShopPlatform.JD, ShopPlatform.PINDUODUO),
     embedded: bool = False,
 ) -> None:
     platform_configs = {

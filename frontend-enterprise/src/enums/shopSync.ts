@@ -40,6 +40,9 @@ export enum ShopReportKind {
   JDOrders = 'jd_orders',
   JDShangzhiProducts = 'jd_shangzhi_products',
   JDShangzhiProductsSPU = 'jd_shangzhi_products_spu',
+  PinduoduoProducts = 'pinduoduo_products',
+  PinduoduoPromotion = 'pinduoduo_promotion',
+  PinduoduoFunds = 'pinduoduo_funds',
 }
 export enum ShopPlatform {
   Tmall = 'tmall',

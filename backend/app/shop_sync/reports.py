@@ -214,10 +214,14 @@ def import_report(
     staged: Path,
     columns: dict[str, str],
 ) -> None:
-    if run.platform in (ShopPlatform.DOUYIN, ShopPlatform.JD):
+    platform_name = {
+        ShopPlatform.DOUYIN: "抖店",
+        ShopPlatform.JD: "京东",
+        ShopPlatform.PINDUODUO: "拼多多",
+    }.get(run.platform)
+    if platform_name:
         # Merchant exports can be encrypted. Keep the original file and let
         # the merchant open it using the password sent by the platform.
-        platform_name = "抖店" if run.platform == ShopPlatform.DOUYIN else "京东"
         _check_original_report(staged, platform_name)
         records = {}
     elif kind == ReportKind.QUICK_ACCOUNTANT_ORDERS:

@@ -8,7 +8,7 @@ import { api } from '@/api/client';
 import { ShopPlatform, ShopReportKind } from '@/enums/shopSync';
 import { I18nProvider } from '@/i18n';
 import ShopSyncPage, { type PlatformDefinition } from './ShopSyncPage';
-import { douyinReports, externalReports, periodText, shanghaiDay, shanghaiTime, type ShopRun } from './shopSyncReports';
+import { douyinReports, externalReports, pinduoduoReports, periodText, shanghaiDay, shanghaiTime, type ShopRun } from './shopSyncReports';
 
 vi.mock('@/components/AppHeader', () => ({ default: () => null }));
 vi.mock('@/api/client', () => ({
@@ -29,8 +29,9 @@ const desktopPlatforms: PlatformDefinition[] = [
   { id: ShopPlatform.Tmall, binding_enabled: true, collection_enabled: true,
     report_kinds: [ShopReportKind.Orders, ShopReportKind.Refunds, ...externalReports], report_groups: [] },
   { id: ShopPlatform.Douyin, binding_enabled: true, collection_enabled: true, report_kinds: [...douyinReports], report_groups: [] },
-  { id: ShopPlatform.JD, binding_enabled: true, collection_enabled: false, report_kinds: [], report_groups: [] },
-  { id: ShopPlatform.Pinduoduo, binding_enabled: false, collection_enabled: false, report_kinds: [],
+  { id: ShopPlatform.JD, binding_enabled: true, collection_enabled: true,
+    report_kinds: [ShopReportKind.JDOrders, ShopReportKind.JDShangzhiProducts, ShopReportKind.JDShangzhiProductsSPU], report_groups: [] },
+  { id: ShopPlatform.Pinduoduo, binding_enabled: true, collection_enabled: true, report_kinds: pinduoduoReports,
     report_groups: [{ id: 'orders', name: '订单明细', description: '订单编号和支付金额' }] },
 ];
 
@@ -39,13 +40,16 @@ function mockShopGet(other: (path: string) => Promise<unknown>, catalog = deskto
 }
 
 describe('ShopSyncPage', () => {
-  it('offers JD binding and previews Pinduoduo while preserving the Tmall date selection', async () => {
+  it('binds JD and Pinduoduo independently while preserving the Tmall date selection', async () => {
     const shop = { profile_id: 'tmall-store', shop_name: '天猫测试店', login_state: 'connected' };
     mockShopGet((path) => Promise.resolve(
-      path.includes('/connections') ? (path.includes('platform=jd') ? [] : [shop])
+      path.includes('/connections') ? (path.includes('platform=') ? [] : [shop])
         : path.includes('/runs/history') ? history() : null,
     ));
-    vi.mocked(api.post).mockResolvedValue({ id: 'jd-binding', state: 'waiting_scan', connection_id: null, error: null });
+    vi.mocked(api.post).mockImplementation(async (path) => ({
+      id: path.includes('platform=jd') ? 'jd-binding' : 'pinduoduo-binding',
+      state: 'waiting_scan', connection_id: null, error: null,
+    }));
     const user = userEvent.setup();
     render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
     await screen.findByText('天猫测试店');
@@ -63,19 +67,25 @@ describe('ShopSyncPage', () => {
     await user.click(jd.getByRole('button', { name: '店铺绑定' }));
     expect(api.post).toHaveBeenCalledWith('/api/enterprise/shop-sync/bindings?tenant_id=tenant&platform=jd');
     expect(await jd.findByText('请在京麦窗口登录要绑定的店铺')).toBeTruthy();
-    expect(jd.queryByRole('heading', { name: '发起采集' })).toBeNull();
+    expect(jd.getByRole('heading', { name: '发起采集' })).toBeTruthy();
+    expect(jd.getByRole('combobox', { name: '报表类型' }).textContent).toContain('京麦订单明细');
 
     const pinduoduoTab = screen.getByRole('tab', { name: '拼多多' });
     await user.click(pinduoduoTab);
     expect(pinduoduoTab.getAttribute('aria-selected')).toBe('true');
     const pinduoduo = within(screen.getByRole('tabpanel', { name: '拼多多' }));
-    expect(await pinduoduo.findByRole('heading', { name: '订单明细' })).toBeTruthy();
-    expect(pinduoduo.queryByRole('button', { name: /绑定|登录|同步/ })).toBeNull();
+    const pinduoduoBinding = pinduoduo.getByRole<HTMLButtonElement>('button', { name: '店铺绑定' });
+    await waitFor(() => expect(pinduoduoBinding.disabled).toBe(false));
+    await user.click(pinduoduoBinding);
+    expect(api.post).toHaveBeenCalledWith('/api/enterprise/shop-sync/bindings?tenant_id=tenant&platform=pinduoduo');
+    expect(await pinduoduo.findByText('请在拼多多商家后台登录要绑定的店铺')).toBeTruthy();
+    expect(pinduoduo.getByRole('heading', { name: '发起采集' })).toBeTruthy();
+    expect(pinduoduo.getByRole<HTMLButtonElement>('button', { name: '打开导出窗口' }).disabled).toBe(true);
 
     await user.click(screen.getByRole('tab', { name: '天猫' }));
     await screen.findByRole('button', { name: '打开登录窗口' });
     expect((tmall.getByLabelText('开始日期') as HTMLInputElement).value).toBe('2024-01-15');
-    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledTimes(2);
   });
 
   it('offers Mac Tmall collection and limits Douyin to its supported report', async () => {

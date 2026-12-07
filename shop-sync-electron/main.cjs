@@ -5,6 +5,7 @@ const path = require("node:path");
 const { setTimeout: pause } = require("node:timers/promises");
 const { runDouyin } = require("./douyin.cjs");
 const { runJD } = require("./jd.cjs");
+const { runPinduoduo } = require("./pinduoduo.cjs");
 let verificationPage;
 const marketingOrigin = "https://one.alimama.com";
 const marketingLoginOrigin = "https://pass.alimama.com";
@@ -66,6 +67,8 @@ async function respond(line, profileSession, verificationFile) {
       result = await runDouyin(request, config, profileSession, progress, { openWindow, beginDownload, waitFor, fail });
     } else if (config.platform === "jd") {
       result = await runJD(request, config, profileSession, progress, { openWindow, beginDownload, waitFor, fail });
+    } else if (config.platform === "pinduoduo") {
+      result = await runPinduoduo(request, config, profileSession, progress, { openWindow, beginDownload, waitFor, fail });
     } else {
       result = await runCommand(request, config, profileSession, verificationFile, progress);
     }
@@ -1014,7 +1017,7 @@ async function downloadAlimamaReport(window, contents, request, reportUrl, downl
 
 async function main() {
   const config = readConfig();
-  const platform = ['douyin', 'jd'].includes(config.platform) ? config.platform : 'tmall';
+  const platform = ['douyin', 'jd', 'pinduoduo'].includes(config.platform) ? config.platform : 'tmall';
   const profileSession = session.fromPartition(`persist:${platform}`);
   profileSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   profileSession.setPermissionCheckHandler(() => false);

@@ -57,12 +57,16 @@ class ReportKind(StrEnum):
     JD_ORDERS = "jd_orders"
     JD_SHANGZHI_PRODUCTS = "jd_shangzhi_products"
     JD_SHANGZHI_PRODUCTS_SPU = "jd_shangzhi_products_spu"
+    PINDUODUO_PRODUCTS = "pinduoduo_products"
+    PINDUODUO_PROMOTION = "pinduoduo_promotion"
+    PINDUODUO_FUNDS = "pinduoduo_funds"
 
 
 TRANSACTION_REPORTS = (ReportKind.ORDERS, ReportKind.REFUNDS)
 DOUYIN_OPERATION_REPORTS = (ReportKind.DOUYIN_PRODUCT_LIST, ReportKind.DOUYIN_ALLIANCE_ORDERS, ReportKind.DOUYIN_LEADER_DATA)
 JD_SHANGZHI_REPORTS = (ReportKind.JD_SHANGZHI_PRODUCTS, ReportKind.JD_SHANGZHI_PRODUCTS_SPU)
 JD_REPORTS = (*JD_SHANGZHI_REPORTS, ReportKind.JD_ORDERS)
+PINDUODUO_OPERATION_REPORTS = (ReportKind.PINDUODUO_PRODUCTS, ReportKind.PINDUODUO_PROMOTION, ReportKind.PINDUODUO_FUNDS)
 REPORT_LABELS = {
     ReportKind.ORDERS: "订单",
     ReportKind.REFUNDS: "退款",
@@ -76,6 +80,9 @@ REPORT_LABELS = {
     ReportKind.JD_ORDERS: "京麦订单明细",
     ReportKind.JD_SHANGZHI_PRODUCTS: "商智商品成交明细（SKU）",
     ReportKind.JD_SHANGZHI_PRODUCTS_SPU: "商智商品成交明细（SPU）",
+    ReportKind.PINDUODUO_PRODUCTS: "拼多多商品报表",
+    ReportKind.PINDUODUO_PROMOTION: "拼多多推广报表",
+    ReportKind.PINDUODUO_FUNDS: "拼多多货款明细",
 }
 
 

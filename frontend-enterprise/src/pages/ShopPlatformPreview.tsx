@@ -11,6 +11,31 @@ const icons: Record<string, typeof ReceiptText> = {
   costs: Wallet,
 };
 
+export function ShopReportPlan({ platform, groups }: { platform: ShopPlatform; groups: ReportGroup[] }) {
+  if (!groups.length) return null;
+  return (
+    <section aria-labelledby={`${platform}-report-heading`} className="min-w-0 px-5 py-4 sm:px-6">
+      <h2 id={`${platform}-report-heading`} className="text-sm font-semibold">拟接入报表</h2>
+      <ul className="mt-2 grid lg:grid-cols-2 lg:gap-x-8">
+        {groups.map(({ id, name, description }) => {
+          const Icon = icons[id] ?? ReceiptText;
+          return (
+            <li key={id} className="flex items-center gap-3 border-b border-border/80 py-3 last:border-0 lg:last:border-b">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/8 text-primary">
+                <Icon aria-hidden="true" className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-sm font-medium">{name}</h3>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export default function ShopPlatformPreview({ platform, label, groups }: { platform: ShopPlatform; label: string; groups: ReportGroup[] }) {
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground">
@@ -26,25 +51,7 @@ export default function ShopPlatformPreview({ platform, label, groups }: { platf
       </header>
 
       <div>
-        {groups.length > 0 && <section aria-labelledby={`${platform}-report-heading`} className="min-w-0 px-5 py-4 sm:px-6">
-          <h2 id={`${platform}-report-heading`} className="text-sm font-semibold">拟接入报表</h2>
-            <ul className="mt-2 grid lg:grid-cols-2 lg:gap-x-8">
-              {groups.map(({ id, name, description }) => {
-                const Icon = icons[id] ?? ReceiptText;
-                return (
-                  <li key={id} className="flex items-center gap-3 border-b border-border/80 py-3 last:border-0 lg:last:border-b">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/8 text-primary">
-                      <Icon aria-hidden="true" className="size-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-medium">{name}</h3>
-                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-        </section>}
+        <ShopReportPlan platform={platform} groups={groups} />
 
         <div className="flex items-center gap-2.5 border-t border-border bg-primary/[0.035] px-5 py-3 text-sm text-muted-foreground sm:px-6">
           <Archive aria-hidden="true" className="size-4 text-primary" />

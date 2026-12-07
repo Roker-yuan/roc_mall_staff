@@ -136,7 +136,7 @@ jobs:
           STAFFDECK_TEST_EMBEDDED_ELECTRON: "1"
         run: |
           .venv/bin/python -m pip install pytest
-          .venv/bin/python -m pytest tests/test_shop_sync.py -k 'macos_douyin_reports or macos_quick_accountant or macos_export_password or jd_native_binding or native_qr_binding or native_electron_download_and_resume or native_marketing_downloads' -q
+          .venv/bin/python -m pytest tests/test_shop_sync.py -k 'macos_douyin_reports or macos_quick_accountant or macos_export_password or jd_native_binding or native_qr_binding or native_electron_download_and_resume or native_marketing_downloads or native_pinduoduo_binding' -q
 
       - name: Build Linux package
         if: runner.os == 'Linux'
@@ -212,4 +212,4 @@ jobs:
           files: artifacts/**/StaffDeck-*
           fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-beta.') }}
-          body: ${{ contains(github.ref_name, '-beta.') && 'StaffDeck 私有内测。Windows x64 包含本机店铺采集。macOS 提供 Apple Silicon 和 Intel 安装包，店铺采集暂限 Windows。未配置平台签名证书时，安装包为 Windows 未签名或 macOS 临时签名。' || '' }}
+          body: ${{ contains(github.ref_name, '-beta.') && 'StaffDeck 内测版，提供 Windows x64、macOS Apple Silicon 和 macOS Intel 安装包。新增京麦订单明细、商智商品成交明细（SKU / SPU）和拼多多店铺绑定。拼多多报表在商家后台手动导出，由 StaffDeck 归档。未配置平台签名证书时，Windows 安装包未签名，macOS 安装包使用临时签名。' || '' }}

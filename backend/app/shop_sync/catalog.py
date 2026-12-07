@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 
-from app.shop_sync.models import DOUYIN_OPERATION_REPORTS, JD_REPORTS, REPORT_LABELS, TRANSACTION_REPORTS, ReportKind, ShopPlatform
+from app.shop_sync.models import (
+    DOUYIN_OPERATION_REPORTS, JD_REPORTS, PINDUODUO_OPERATION_REPORTS, REPORT_LABELS,
+    TRANSACTION_REPORTS, ReportKind, ShopPlatform,
+)
 
 
 @dataclass(frozen=True)
@@ -30,12 +33,14 @@ MERCHANT_REPORT_GROUPS = (
 
 PLATFORMS = {
     ShopPlatform.TMALL: PlatformDefinition(ShopPlatform.TMALL, "天猫", binding_enabled=True, collection_enabled=True,
-                                          report_kinds=tuple(kind for kind in REPORT_LABELS if kind not in (*DOUYIN_OPERATION_REPORTS, *JD_REPORTS))),
+                                          report_kinds=tuple(kind for kind in REPORT_LABELS if kind not in DOUYIN_OPERATION_REPORTS + JD_REPORTS + PINDUODUO_OPERATION_REPORTS)),
     ShopPlatform.DOUYIN: PlatformDefinition(ShopPlatform.DOUYIN, "抖音", binding_enabled=True, collection_enabled=True,
                                            report_groups=MERCHANT_REPORT_GROUPS, report_kinds=TRANSACTION_REPORTS + DOUYIN_OPERATION_REPORTS),
     ShopPlatform.JD: PlatformDefinition(ShopPlatform.JD, "京东", binding_enabled=True, collection_enabled=True,
                                         report_groups=MERCHANT_REPORT_GROUPS, report_kinds=JD_REPORTS),
-    ShopPlatform.PINDUODUO: PlatformDefinition(ShopPlatform.PINDUODUO, "拼多多", report_groups=MERCHANT_REPORT_GROUPS),
+    ShopPlatform.PINDUODUO: PlatformDefinition(ShopPlatform.PINDUODUO, "拼多多", binding_enabled=True, collection_enabled=True,
+                                              report_groups=MERCHANT_REPORT_GROUPS,
+                                              report_kinds=TRANSACTION_REPORTS + PINDUODUO_OPERATION_REPORTS),
 }
 
 

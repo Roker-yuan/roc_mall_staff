@@ -540,7 +540,7 @@ class ShopWorker:
                     })
                 else:
                     result = self.quick_accountant(command, waiting_for_password, password)
-            elif self.platform == ShopPlatform.DOUYIN:
+            elif self.platform in (ShopPlatform.DOUYIN, ShopPlatform.JD):
                 def waiting_for_download(stage: str) -> None:
                     if stage == RunState.WAITING_PLATFORM_DOWNLOAD:
                         run.status = RunState.WAITING_PLATFORM_DOWNLOAD

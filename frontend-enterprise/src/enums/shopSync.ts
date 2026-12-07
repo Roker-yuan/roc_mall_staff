@@ -37,6 +37,9 @@ export enum ShopReportKind {
   DouyinProductList = 'douyin_product_list',
   DouyinAllianceOrders = 'douyin_alliance_orders',
   DouyinLeaderData = 'douyin_leader_data',
+  JDOrders = 'jd_orders',
+  JDShangzhiProducts = 'jd_shangzhi_products',
+  JDShangzhiProductsSPU = 'jd_shangzhi_products_spu',
 }
 export enum ShopPlatform {
   Tmall = 'tmall',

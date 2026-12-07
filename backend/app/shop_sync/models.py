@@ -54,10 +54,15 @@ class ReportKind(StrEnum):
     DOUYIN_PRODUCT_LIST = "douyin_product_list"
     DOUYIN_ALLIANCE_ORDERS = "douyin_alliance_orders"
     DOUYIN_LEADER_DATA = "douyin_leader_data"
+    JD_ORDERS = "jd_orders"
+    JD_SHANGZHI_PRODUCTS = "jd_shangzhi_products"
+    JD_SHANGZHI_PRODUCTS_SPU = "jd_shangzhi_products_spu"
 
 
 TRANSACTION_REPORTS = (ReportKind.ORDERS, ReportKind.REFUNDS)
 DOUYIN_OPERATION_REPORTS = (ReportKind.DOUYIN_PRODUCT_LIST, ReportKind.DOUYIN_ALLIANCE_ORDERS, ReportKind.DOUYIN_LEADER_DATA)
+JD_SHANGZHI_REPORTS = (ReportKind.JD_SHANGZHI_PRODUCTS, ReportKind.JD_SHANGZHI_PRODUCTS_SPU)
+JD_REPORTS = (*JD_SHANGZHI_REPORTS, ReportKind.JD_ORDERS)
 REPORT_LABELS = {
     ReportKind.ORDERS: "订单",
     ReportKind.REFUNDS: "退款",
@@ -68,6 +73,9 @@ REPORT_LABELS = {
     ReportKind.DOUYIN_PRODUCT_LIST: "罗盘全域数据 · 商品列表",
     ReportKind.DOUYIN_ALLIANCE_ORDERS: "精选联盟订单",
     ReportKind.DOUYIN_LEADER_DATA: "团长数据（团长服务费）",
+    ReportKind.JD_ORDERS: "京麦订单明细",
+    ReportKind.JD_SHANGZHI_PRODUCTS: "商智商品成交明细（SKU）",
+    ReportKind.JD_SHANGZHI_PRODUCTS_SPU: "商智商品成交明细（SPU）",
 }
 
 

@@ -1,6 +1,7 @@
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
@@ -16,6 +17,7 @@ from app.security.permissions import require_tenant_admin
 from app.shop_sync.catalog import PlatformDefinition, platform_catalog
 from app.shop_sync.models import (
     BindingState,
+    JD_SHANGZHI_REPORTS,
     LoginState,
     ReportKind,
     RunState,
@@ -180,6 +182,8 @@ def _require_collection(platform: ShopPlatform, kind: ReportKind | None) -> None
     definition = platform_catalog()[platform]
     if not definition.collection_enabled:
         raise HTTPException(409, f"当前版本暂未开放{definition.name}报表采集")
+    if platform == ShopPlatform.JD and kind is None:
+        raise HTTPException(422, "请选择一份京东报表")
     if kind is not None and kind not in definition.report_kinds:
         raise HTTPException(422, "当前版本暂不支持该报表")
 
@@ -409,6 +413,10 @@ def start_run(
         raise HTTPException(422, "结束日期不能早于开始日期")
     if request.report_kind == ReportKind.DOUYIN_PRODUCT_LIST and request.start_date != request.end_date:
         raise HTTPException(422, "罗盘商品列表请选择单个自然日")
+    if request.report_kind in JD_SHANGZHI_REPORTS:
+        yesterday = datetime.now(ZoneInfo("Asia/Shanghai")).date() - timedelta(days=1)
+        if request.end_date != yesterday or (request.end_date - request.start_date).days not in (0, 6, 29):
+            raise HTTPException(422, "商智商品成交明细请选择截至昨天的 1 天、7 天或 30 天")
     row = _lock_connection(db, user.tenant_id, platform=platform, connection_id=request.connection_id)
     if not row or row.login_state != LoginState.CONNECTED:
         raise HTTPException(409, "请先绑定店铺并完成登录")

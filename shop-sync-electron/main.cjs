@@ -1,3 +1,4 @@
+const { createAccountLogin } = require('./account-login.cjs');
 const { app, BaseWindow, WebContentsView, session } = require("electron");
 const { createReadStream, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const { createInterface } = require("node:readline");
@@ -53,7 +54,16 @@ async function respond(line, profileSession, verificationFile) {
   try {
     const config = readConfig();
     request = JSON.parse(line);
-    if (request.operation === "probe") {
+    if (request.operation === "login" && request.resetSession) {
+      await profileSession.clearStorageData();
+      await profileSession.clearCache();
+    }
+    if (request.operation === "unbind") {
+      for (const window of BaseWindow.getAllWindows()) window.destroy();
+      await profileSession.clearStorageData();
+      await profileSession.clearCache();
+      result = { status: "ok" };
+    } else if (request.operation === "probe") {
       const { window, contents } = openWindow(profileSession, false);
       try {
         await contents.loadURL("about:blank");
@@ -1057,12 +1067,13 @@ async function runCommand(request, config, profileSession, verificationFile, pro
     await openPage(contents, config.homeUrl);
     let mismatched = false;
     let qrTabOpened = false;
+    const accountLogin = createAccountLogin(request, progress);
     let accountDeadline;
     const shop = await waitFor(async () => {
       if (!login) await ensureAuthenticated(contents, config);
       else if (await onLoginPage(contents, config)) {
         await progress("waiting_scan");
-        if (!qrTabOpened) qrTabOpened = await openMerchantQrTab(contents);
+        if (!await accountLogin(contents) && !qrTabOpened) qrTabOpened = await openMerchantQrTab(contents);
         return null;
       }
       if (binding && new URL(contents.getURL()).origin !== new URL(config.homeUrl).origin) return null;

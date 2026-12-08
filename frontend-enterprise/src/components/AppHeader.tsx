@@ -20,6 +20,10 @@ import {
   type EnterpriseAuthUser,
 } from '../auth';
 import LanguageSwitcher from './LanguageSwitcher';
+import { Plug } from 'lucide-react';
+import { EnterpriseRoute } from '../enums/routes';
+import IconGlobe from '../assets/icons/globe.svg?react';
+import IconModels from '../assets/icons/sys-models.svg?react';
 
 /** 只允许 http/https/data:image/blob 协议的图片地址,其余一律视为无效。 */
 function safeImageUrl(value: string): string {
@@ -57,6 +61,9 @@ export type AppHeaderProps = {
   /** Current user's display name, used for the avatar initial. */
   userName?: string;
   className?: string;
+  accountOnly?: boolean;
+  modelSetupAttention?: boolean;
+  onNavigate?: (route: string) => void;
 };
 
 /**
@@ -66,14 +73,17 @@ export type AppHeaderProps = {
  * passed it is rendered as-is and the convenience fields are ignored.
  * Pass `right` to override the default avatar with page-specific actions.
  */
-export default function AppHeader({
+function AccountMenu({
   left,
   title,
   description,
   right,
   onLogout,
+  onNavigate,
   userName,
   className,
+  accountOnly = false,
+  modelSetupAttention = false,
 }: AppHeaderProps) {
   const [user, setUser] = useState(() => getEnterpriseAuthSession()?.user);
   const [uploadPreviewUrl, setUploadPreviewUrl] = useState('');
@@ -221,10 +231,10 @@ export default function AppHeader({
   );
 
   return (
-    <header className={cn('flex w-full items-start gap-[16px]', className)}>
-      <div className="min-w-0 flex-1">{leftContent}</div>
-      <div className="flex h-[32px] shrink-0 items-center gap-[8px]">
-        <LanguageSwitcher />
+    <header className={cn('flex w-full items-start gap-[16px]', !accountOnly && title === '店铺采集' && right === undefined && 'hidden', className)}>
+      {!accountOnly && <div className="min-w-0 flex-1">{leftContent}</div>}
+      <div className={cn("flex h-[32px] shrink-0 items-center gap-[8px]", !accountOnly && right === undefined && "hidden")}>
+
         {right !== undefined ? right : (
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -238,7 +248,8 @@ export default function AppHeader({
                   (initial ?? '--')
                 )}
               </span>
-              <IconChevronDown className="size-[14px] shrink-0 text-[#757F9C]" />
+              {accountOnly && <span className="max-w-28 truncate text-sm group-data-[collapsible=icon]:hidden">{displayName}</span>}
+              <IconChevronDown className="size-[14px] shrink-0 text-[#757F9C] group-data-[collapsible=icon]:hidden" />
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
@@ -331,6 +342,32 @@ export default function AppHeader({
                 </>
               )}
               <DropdownMenuItem
+                onSelect={() => onNavigate ? onNavigate(EnterpriseRoute.Channels) : window.location.assign(EnterpriseRoute.Channels)}
+                className="h-9 cursor-pointer gap-2 rounded-[10px] px-3 text-sm text-[#464C5E]"
+              >
+                <IconGlobe className="size-4" />
+                渠道接入
+              </DropdownMenuItem>
+              {isAdmin && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname) && <DropdownMenuItem
+                onSelect={() => onNavigate ? onNavigate(EnterpriseRoute.ShopMcp) : window.location.assign(EnterpriseRoute.ShopMcp)}
+                className="h-9 cursor-pointer gap-2 rounded-[10px] px-3 text-sm text-[#464C5E]"
+              >
+                <Plug className="size-4" />
+                MCP 接入
+              </DropdownMenuItem>}
+              {isAdmin && <DropdownMenuItem
+                onSelect={() => onNavigate ? onNavigate(EnterpriseRoute.Models) : window.location.assign(EnterpriseRoute.Models)}
+                className="h-9 cursor-pointer gap-2 rounded-[10px] px-3 text-sm text-[#464C5E]"
+              >
+                <IconModels className="size-4 shrink-0" />
+                <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                  <span>模型配置</span>
+                  {modelSetupAttention && <span title="还没有可用模型，配置后数字员工才能调用模型"
+                    className="rounded-md bg-amber-50 px-1.5 py-0.5 text-xs text-amber-700">待配置</span>}
+                </span>
+              </DropdownMenuItem>}
+              <div className="flex items-center justify-between gap-4 px-3 py-2 text-sm"><span>系统语言</span><LanguageSwitcher /></div>
+              <DropdownMenuItem
                 onSelect={() => onLogout?.()}
                 className="h-[36px] cursor-pointer gap-2 rounded-[10px] px-[12px] text-[14px] text-[#464C5E]"
               >
@@ -352,4 +389,17 @@ export default function AppHeader({
       />
     </header>
   );
+}
+
+
+export default function AppHeader(props: AppHeaderProps) {
+  if (props.accountOnly) return <AccountMenu {...props} />;
+  if (props.title === '店铺采集' && props.left === undefined && props.right === undefined) return null;
+  return <header className={cn('flex w-full items-start gap-4', props.className)}>
+    <div className="min-w-0 flex-1">{props.left ?? <div className="flex min-h-10 flex-col justify-center gap-1">
+      {props.title !== undefined && <p className="text-base font-medium text-[#464c5e]">{props.title}</p>}
+      {props.description !== undefined && <p className="text-sm text-[#757f9c]">{props.description}</p>}
+    </div>}</div>
+    {props.right}
+  </header>;
 }

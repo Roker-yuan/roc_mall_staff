@@ -200,3 +200,10 @@ class ShopRecord(SQLModel, table=True):
     platform_id: str
     data: dict = Field(sa_column=Column(JSON, nullable=False))
     updated_at: datetime = Field(default_factory=utc_now)
+
+class ShopLoginSettings(SQLModel, table=True):
+    __tablename__ = "shop_sync_login_settings"
+    profile_id: str = Field(foreign_key="shop_sync_connections.profile_id", primary_key=True)
+    reset_session: bool = False
+    username: str = ""
+    password_encrypted: str = Field(default="", repr=False)

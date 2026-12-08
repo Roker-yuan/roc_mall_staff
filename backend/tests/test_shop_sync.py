@@ -1406,3 +1406,35 @@ def test_native_marketing_downloads_archive_original_files(service, native_brows
         assert result["status"] == RunState.SUCCEEDED, result["error"]
         assert [report["kind"] for report in result["reports"]] == [kind]
         assert request(client, "GET", f"runs/{run['id']}/reports/{kind}").content.decode() == "日期,花费\n2026-12-04,42.50\n"
+
+
+@pytest.mark.parametrize("platform", list(ShopPlatform))
+def test_login_settings_and_unbind_preserve_history_and_remove_grants(service, platform):
+    from app.shop_sync.models import ShopLoginSettings, ShopMcpConnector
+    client, engine, _ = service
+    with Session(engine) as db:
+        shop = ShopConnection(profile_id="settings-store", tenant_id="tenant", shop_name="设置测试", shop_key="settings", platform=platform, login_state=LoginState.CONNECTED)
+        db.add(shop)
+        db.add(ShopMcpConnector(tenant_id="tenant", label="client", created_by="operator", allowed_shops=[shop.profile_id], collect_shop_ids=[shop.profile_id], token_sha256="fixture"))
+        db.commit()
+    path = "connections/settings-store"
+    assert request(client, "GET", "connections/missing/login-settings").status_code == 404
+    saved = request(client, "PUT", path + "/login-settings", json={"username":"fixture-account","password":"Fixture!123"})
+    assert saved.status_code == 200
+    assert saved.json() == {"username":"fixture-account","password_configured":True}
+    assert "Fixture!123" not in request(client, "GET", path + "/login-settings").text
+    assert request(client, "PUT", path + "/login-settings", json={"username":"different"}).status_code == 422
+    with Session(engine) as db:
+        from app.shop_sync.protected_settings import unprotect_login_password
+        shop = db.get(ShopConnection, "settings-store")
+        encrypted = db.get(ShopLoginSettings, shop.profile_id).password_encrypted
+        assert "Fixture!123" not in encrypted
+        assert unprotect_login_password(encrypted, shop) == "Fixture!123"
+        with pytest.raises(ShopSecretError):
+            unprotect_login_password(encrypted, ShopConnection(profile_id="other", tenant_id="tenant",shop_name="other",shop_key="other"))
+    assert request(client, "POST", path + "/unbind").status_code == 204
+    with Session(engine) as db:
+        assert db.get(ShopConnection, "settings-store").login_state == LoginState.UNBOUND
+        settings = db.get(ShopLoginSettings, "settings-store")
+        assert not settings.password_encrypted and settings.reset_session
+        assert not db.exec(select(ShopMcpConnector)).first().allowed_shops

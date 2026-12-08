@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import logging
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -150,15 +152,25 @@ def start_download(body: StartUpdate, user: InstallerUser):
         raise HTTPException(502, str(exc)) from exc
     if not asset or body.version != asset.tag or asset.version <= build.version_key:
         raise HTTPException(409, "可更新版本已变化，请重新检查更新。")
+    return _begin_download(asset, user.id)
+
+
+def _begin_download(asset: ReleaseAsset, owner: str) -> DownloadStatus:
+    global _download
     with _lock:
         if _download and _download.status == "downloading":
-            if _download.owner == user.id and _download.asset == asset:
+            if _download.owner == owner and _download.asset == asset:
                 return _download.snapshot()
             raise HTTPException(409, "已有更新正在下载，请稍后再试。")
         destination = user_data_dir() / "updates" / str(asset.version) / asset.name
-        job = _download = Download(user.id, asset, destination)
-        Thread(target=_receive, args=(job,), daemon=True, name="staffdeck-update").start()
+        job = _download = Download(owner, asset, destination)
+        if verified_installer(destination, asset):
+            job.received = asset.size
+            job.status = "ready"
+        else:
+            Thread(target=_receive, args=(job,), daemon=True, name="staffdeck-update").start()
         return job.snapshot()
+
 
 
 @router.get("/download", response_model=DownloadStatus | None)
@@ -182,3 +194,99 @@ def launch_native_installer(body: StartUpdate, user: InstallerUser):
         except (OSError, UpdateError, subprocess.SubprocessError) as exc:
             raise HTTPException(500, "无法打开安装包，请关闭其他安装窗口后重试。") from exc
     return {"opened": True}
+
+
+_preferences_lock = Lock()
+_auto_stop = Event()
+_auto_wake = Event()
+_auto_thread: Thread | None = None
+
+
+class UpdatePreferences(BaseModel):
+    auto_download: bool = False
+
+
+class UpdatePreferencesRead(UpdatePreferences):
+    can_configure: bool
+
+
+def _read_preferences() -> dict:
+    try:
+        value = json.loads((user_data_dir() / "updates" / "preferences.json").read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+@router.get("/preferences", response_model=UpdatePreferencesRead)
+def update_preferences(request: Request, user: CurrentUser):
+    with _preferences_lock:
+        value = _read_preferences()
+    return UpdatePreferencesRead(
+        auto_download=value.get("auto_download") is True,
+        can_configure=bool(is_admin_user(user) and _local_request(request) and desktop_build().asset_name),
+    )
+
+
+@router.put("/preferences", response_model=UpdatePreferencesRead)
+def save_update_preferences(body: UpdatePreferences, user: InstallerUser):
+    with _preferences_lock:
+        path = user_data_dir() / "updates" / "preferences.json"
+        temporary = path.with_suffix(".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(json.dumps({"auto_download": body.auto_download, "owner": user.id}), encoding="utf-8")
+            os.replace(temporary, path)
+        except OSError as exc:
+            raise HTTPException(503, "无法保存更新设置，请重试。") from exc
+    _auto_wake.set()
+    return UpdatePreferencesRead(auto_download=body.auto_download, can_configure=True)
+
+
+def _auto_update_once() -> None:
+    with _preferences_lock:
+        value = _read_preferences()
+    build = desktop_build()
+    owner = value.get("owner")
+    if value.get("auto_download") is not True or not isinstance(owner, str) or not owner or not build.asset_name:
+        return
+    with _lock:
+        if _download and _download.status == "downloading":
+            return
+    asset = latest_release(build.asset_name)
+    if not asset or asset.version <= build.version_key:
+        return
+    # Re-read consent after the network request in case the switch was turned off.
+    with _preferences_lock:
+        if _read_preferences() != value:
+            return
+    if not _auto_stop.is_set():
+        _begin_download(asset, owner)
+
+
+def _auto_update_loop() -> None:
+    while not _auto_stop.is_set():
+        try:
+            _auto_update_once()
+        except (UpdateError, HTTPException):
+            logger.info("Automatic update check deferred")
+        except Exception:
+            logger.exception("Automatic update check failed")
+        _auto_wake.wait(6 * 60 * 60)
+        _auto_wake.clear()
+
+
+def start_auto_updates() -> None:
+    global _auto_thread
+    if _auto_thread is None or not _auto_thread.is_alive():
+        _auto_stop.clear()
+        _auto_wake.clear()
+        _auto_thread = Thread(target=_auto_update_loop, name="staffdeck-auto-update", daemon=True)
+        _auto_thread.start()
+
+
+def stop_auto_updates() -> None:
+    _auto_stop.set()
+    _auto_wake.set()
+    if _auto_thread:
+        _auto_thread.join(timeout=2)

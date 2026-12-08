@@ -1,3 +1,4 @@
+const { createAccountLogin } = require('./account-login.cjs');
 function shopInformation() {
   const visible = (element) => element?.getClientRects().length && getComputedStyle(element).visibility === 'visible';
   const text = (element) => visible(element) ? element.innerText?.trim() || '' : '';
@@ -116,6 +117,7 @@ async function runPinduoduo(request, config, profileSession, progress, { openWin
       if (contents.isDestroyed()) fail('拼多多窗口已关闭，请重新打开', exporting ? 'error' : 'login_required');
       return /^\/(?:login|passport)(?:[/.]|$)/.test(httpsUrl(contents.getURL())?.pathname ?? '');
     };
+    const accountLogin = createAccountLogin(request, progress);
     const readShop = async () => {
       const onLoginPage = checkLogin();
       const page = contents.getURL();
@@ -125,6 +127,7 @@ async function runPinduoduo(request, config, profileSession, progress, { openWin
       }
       const pathname = new URL(page).pathname.replace(/\/$/, '');
       if (onLoginPage) {
+        if (login) await accountLogin(contents);
         if (!login) fail('拼多多登录已失效，请重新登录', 'login_required');
         returningToDetails = false;
         await progress('waiting_scan');

@@ -93,3 +93,17 @@ def unprotect_export_password(ciphertext: str, shop: ShopConnection) -> str:
         return _dpapi(base64.b64decode(ciphertext, validate=True), shop, decrypt=True).decode()
     except (ValueError, InvalidToken) as exc:
         raise ShopSecretError("快计师导出密码无法读取，请在店铺设置中重新保存") from exc
+
+def protect_login_password(password: str, shop: ShopConnection) -> str:
+    key = Fernet.generate_key()
+    payload = Fernet(key).encrypt(password.encode()).decode()
+    return protect_export_password(key.decode(), shop) + ":" + payload
+
+
+def unprotect_login_password(value: str, shop: ShopConnection) -> str:
+    try:
+        wrapped, payload = value.rsplit(":", 1)
+        key = unprotect_export_password(wrapped, shop)
+        return Fernet(key.encode()).decrypt(payload.encode()).decode()
+    except (ValueError, InvalidToken) as exc:
+        raise ShopSecretError("登录密码无法读取，请重新保存店铺账号密码") from exc

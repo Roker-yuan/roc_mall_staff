@@ -28,9 +28,11 @@ from app.shop_sync.models import (
     ShopRun,
     TRANSACTION_REPORTS,
     TmallShopSettings,
+    ShopLoginSettings,
+    ShopMcpConnector,
     shop_name_key,
 )
-from app.shop_sync.protected_settings import ShopSecretError, protect_export_password
+from app.shop_sync.protected_settings import ShopSecretError, protect_export_password, protect_login_password
 from app.shop_sync.reports import artifact_path
 
 router = APIRouter(prefix="/api/enterprise/shop-sync", tags=["shop-sync"])
@@ -525,3 +527,74 @@ def report_file(
         media_type="application/octet-stream",
         headers={"Cache-Control": "no-store"},
     )
+
+class LoginSettingsRead(BaseModel):
+    username: str
+    password_configured: bool
+
+
+class LoginSettingsWrite(BaseModel):
+    username: str = Field(max_length=256)
+    password: str | None = Field(default=None, min_length=1, max_length=1024, repr=False)
+    clear_password: bool = False
+
+
+def _settings_shop(db, user, connection_id):
+    shop = db.get(ShopConnection, connection_id)
+    if not shop or shop.tenant_id != user.tenant_id:
+        raise HTTPException(404, "店铺不存在")
+    db.execute(update(ShopConnection).where(ShopConnection.profile_id == connection_id).values(shop_name=ShopConnection.shop_name))
+    return shop
+
+
+@router.get("/connections/{connection_id}/login-settings", response_model=LoginSettingsRead)
+def read_login_settings(connection_id: str, user: AdminUser, db: ShopDatabase):
+    _settings_shop(db, user, connection_id)
+    row = db.get(ShopLoginSettings, connection_id)
+    return LoginSettingsRead(username=row.username if row else "", password_configured=bool(row and row.password_encrypted))
+
+
+@router.put("/connections/{connection_id}/login-settings", response_model=LoginSettingsRead)
+def save_login_settings(connection_id: str, request: LoginSettingsWrite, user: AdminUser, db: ShopDatabase):
+    shop = _settings_shop(db, user, connection_id)
+    if _active_run(db, connection_id) or shop.login_state in (LoginState.REQUESTED, LoginState.OPEN):
+        raise HTTPException(409, "请等待当前登录或采集任务结束")
+    row = db.get(ShopLoginSettings, connection_id) or ShopLoginSettings(profile_id=connection_id)
+    username = request.username.strip()
+    if request.password and not username:
+        raise HTTPException(422, "请填写登录账号")
+    if username != row.username and row.password_encrypted and not (request.password or request.clear_password):
+        raise HTTPException(422, "更换账号时请同时填写新密码或清除已存密码")
+    row.username = username
+    if request.clear_password:
+        row.password_encrypted = ""
+    elif request.password:
+        try:
+            row.password_encrypted = protect_login_password(request.password, shop)
+        except ShopSecretError as exc:
+            raise HTTPException(503, str(exc)) from exc
+    db.add(row)
+    db.commit()
+    return LoginSettingsRead(username=row.username, password_configured=bool(row.password_encrypted))
+
+
+@router.post("/connections/{connection_id}/unbind", status_code=204)
+def unbind_shop(connection_id: str, user: AdminUser, db: ShopDatabase):
+    shop = _settings_shop(db, user, connection_id)
+    if _active_run(db, connection_id) or shop.login_state in (LoginState.REQUESTED, LoginState.OPEN) or shop.open_requested:
+        raise HTTPException(409, "请等待当前登录或采集任务结束后解绑")
+    for model in (ShopLoginSettings, TmallShopSettings):
+        row = db.get(model, connection_id)
+        if row:
+            db.delete(row)
+    for connector in db.exec(select(ShopMcpConnector).where(ShopMcpConnector.tenant_id == user.tenant_id)).all():
+        connector.allowed_shops = [key for key in connector.allowed_shops if key != connection_id]
+        if connector.collect_shop_ids is not None:
+            connector.collect_shop_ids = [key for key in connector.collect_shop_ids if key != connection_id]
+        db.add(connector)
+    db.add(ShopLoginSettings(profile_id=connection_id, reset_session=True))
+    shop.login_state = LoginState.UNBOUND
+    shop.login_error = None
+    shop.account_name = None
+    db.add(shop)
+    db.commit()

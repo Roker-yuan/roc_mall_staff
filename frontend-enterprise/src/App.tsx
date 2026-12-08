@@ -345,9 +345,6 @@ function Shell({
   const scopeAgents = agents.filter(canUseAgentScope);
   const hasUsableModelConfig = modelConfigs.some((item) => item.enabled);
   const showModelSetupNotice = guidesCompleted && modelConfigsLoaded && !hasUsableModelConfig;
-  const modelSetupNoticeText = isAdmin
-    ? t("还没有可用模型配置，数字员工暂不能调用模型。请先完成模型配置。")
-    : t("系统管理员尚未配置可用模型，数字员工暂不能调用模型。请联系管理员完成模型配置。");
   const selectedAgent = scopeAgents.find((item) => item.id === selectedAgentId);
   const sidebarAgent = selectedAgent;
   // Routes that operate on a specific employee; show the empty guide when none exist.
@@ -490,26 +487,6 @@ function Shell({
         <div
           className={`content flex-1 ${isDistillRoute ? "flex min-h-0 flex-col overflow-hidden p-0!" : ""} ${selected === "/enterprise/dashboard" ? "sd1-dashboard-content" : ""} ${selected !== "/enterprise/dashboard" && !isDistillRoute ? "sd1-management-content" : ""}`}
         >
-          {showModelSetupNotice && (
-            <div className="mx-[24px] mt-[18px] mb-[10px] flex shrink-0 flex-col items-start justify-between gap-[12px] rounded-[12px] border border-[#f3d28b] bg-[#fff8e8] px-[18px] py-[12px] text-[#6f4500] shadow-[0_8px_24px_rgba(92,62,0,0.08)] sm:flex-row sm:items-center">
-              <div className="flex min-w-0 items-center gap-[10px]">
-                <span className="flex size-[28px] shrink-0 items-center justify-center rounded-[8px] bg-[#ffe7ad] text-[#8a4b00]">
-                  <StaffdeckIcon name="model" className="size-[15px]" />
-                </span>
-                <span className="min-w-0 text-[13px] leading-[20px]">{modelSetupNoticeText}</span>
-              </div>
-              {isAdmin && (
-                <UIButton
-                  type="button"
-                  size="sm"
-                  onClick={() => navigate(EnterpriseRoute.Models)}
-                  className="h-[32px] shrink-0 rounded-[8px] bg-[#1a71ff] px-[12px] text-[12px] text-white hover:bg-[#0f5ed7]"
-                >
-                  {t("去配置")}
-                </UIButton>
-              )}
-            </div>
-          )}
           <div
             className={
               isDistillRoute

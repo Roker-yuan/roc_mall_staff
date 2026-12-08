@@ -58,7 +58,7 @@ export default function TmallShopSettings({ shop }: { shop: { profile_id: string
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogTrigger asChild><Button variant="outline" size="sm" className="ml-auto">设置</Button></DialogTrigger>
+      <DialogTrigger asChild><Button variant="outline" size="sm" className="ml-auto">配置导出密码</Button></DialogTrigger>
       {open && <DialogContent onEscapeKeyDown={() => changeOpen(false)}>
         <DialogHeader>
           <DialogTitle>天猫店铺设置</DialogTitle>

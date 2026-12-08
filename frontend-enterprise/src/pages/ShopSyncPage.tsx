@@ -10,10 +10,9 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, TENANT_ID } from '@/api/client';
 import { ShopBindingState, ShopLoginState, ShopPlatform, ShopReportKind, ShopRunState } from '@/enums/shopSync';
-import { EnterpriseRoute } from '@/enums/routes';
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
 import type { BadgeTone } from './scheduled-tasks/shared';
-import TmallShopSettings from './TmallShopSettings';
+import ShopAccountSettings from './ShopAccountSettings';
 import ShopPlatformPreview, { type ReportGroup } from './ShopPlatformPreview';
 import ShopSyncHistory from './ShopSyncHistory';
 import {
@@ -136,9 +135,6 @@ export default function ShopSyncPage({ onLogout }: { onLogout: () => void }) {
     <div className="min-w-0">
       <AppHeader title="店铺采集" onLogout={onLogout} />
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-8 sm:py-6">
-        {catalog && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname) && <div className="mb-3 flex justify-end">
-          <Button size="sm" variant="outline" asChild><a href={EnterpriseRoute.ShopMcp}>MCP 接入</a></Button>
-        </div>}
         <Tabs value={platform} onValueChange={setPlatform} activationMode="manual" className="gap-4 sm:gap-5">
           <TabsList aria-label="采集平台"
             className="grid h-auto! w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 sm:grid-cols-4">
@@ -398,8 +394,8 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
               登录账号 <span className="font-medium text-foreground">{connection?.account_name || '重新登录后显示'}</span>
             </p>
           )}
-          {connection && tmall && reportKinds.includes(ShopReportKind.QuickAccountantOrders) && (
-            <TmallShopSettings key={connection.profile_id} shop={connection} />
+          {connection && (
+            <ShopAccountSettings key={connection.profile_id} shop={connection} tmall={tmall} onChanged={() => refresh(previous => previous + 1)} />
           )}
         </div>
 
@@ -422,7 +418,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
             <>
               <Button type="button" variant={connected ? 'outline' : 'default'} disabled={!canLogin}
                 onClick={() => void openLogin()}>
-                {waiting ? '重新登录并补跑' : '打开登录窗口'}
+                {waiting ? '重新登录并补跑' : login === ShopLoginState.Unbound ? '重新绑定' : '打开登录窗口'}
               </Button>
               <Button type="button" variant="outline"
                 disabled={!connected || !storeReady || openingShop || activeRun != null || submitting || Boolean(bindingStep)}

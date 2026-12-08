@@ -154,3 +154,67 @@ def test_only_local_admin_can_install_a_verified_update(monkeypatch, tmp_path):
         monkeypatch.setattr(updates, "desktop_build", lambda: releases.DesktopBuild("v0.1.9-beta.3", "windows-shop-sync"))
         assert not client.get(f"{path}/info").json()["latest"]["update_available"]
         assert client.post(f"{path}/download", json=version).status_code == 409
+
+
+def test_auto_update_preferences_require_local_admin_and_keep_consent(monkeypatch, tmp_path):
+    from threading import Event
+    monkeypatch.setattr(updates, "user_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(updates, "desktop_build", lambda: releases.DesktopBuild("v0.1.8", "windows-shop-sync"))
+    monkeypatch.setattr(updates, "_auto_stop", Event())
+    user = User(id="updater", tenant_id="test", username="admin", role="admin", password_hash="unused")
+    app = FastAPI()
+    app.include_router(updates.router)
+    app.dependency_overrides[updates.get_current_user] = lambda: user
+    asset = releases._release_asset(github_release("v0.1.9-beta.2"), WINDOWS)
+    calls = []
+    monkeypatch.setattr(updates, "_download", None)
+    monkeypatch.setattr(updates, "latest_release", lambda name: calls.append("check") or asset)
+    monkeypatch.setattr(updates, "_begin_download", lambda release, owner: calls.append((release.tag, owner)))
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50900)) as client:
+        path = "/api/desktop-updates/preferences"
+        assert client.get(path).json() == {"auto_download": False, "can_configure": True}
+        updates._auto_update_once()
+        assert calls == []
+        assert client.put(path, json={"auto_download": True}, headers={"Origin":"https://example.com"}).status_code == 403
+        user.role = "member"
+        assert client.put(path, json={"auto_download": True}).status_code == 403
+        user.role = "admin"
+        assert client.put(path, json={"auto_download": True}).json()["auto_download"]
+        assert client.get(path).json()["auto_download"]
+        updates._auto_update_once()
+        assert calls == ["check", (asset.tag, user.id)]
+        assert client.put(path, json={"auto_download": False}).status_code == 200
+        calls.clear()
+        updates._auto_update_once()
+        assert calls == []
+
+
+def test_verified_update_is_recovered_without_another_download(monkeypatch, tmp_path):
+    asset = releases._release_asset(github_release("v0.1.9-beta.2"), WINDOWS)
+    destination = tmp_path / "updates" / str(asset.version) / asset.name
+    destination.parent.mkdir(parents=True)
+    destination.write_bytes(INSTALLER)
+    monkeypatch.setattr(updates, "user_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(updates, "_download", None)
+    monkeypatch.setattr(updates, "download_installer", lambda *args: pytest.fail("Verified installer should be reused"))
+    status = updates._begin_download(asset, "operator")
+    assert status.status == "ready"
+    assert status.received == asset.size
+
+
+def test_turning_off_auto_download_during_check_prevents_download(monkeypatch, tmp_path):
+    import json
+    from threading import Event
+    monkeypatch.setattr(updates, "user_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(updates, "_auto_stop", Event())
+    monkeypatch.setattr(updates, "_download", None)
+    monkeypatch.setattr(updates, "desktop_build", lambda: releases.DesktopBuild("v0.1.8", "windows-shop-sync"))
+    path = tmp_path / "updates" / "preferences.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"auto_download":True,"owner":"operator"}))
+    def latest(_name):
+        path.write_text(json.dumps({"auto_download":False,"owner":"operator"}))
+        return releases._release_asset(github_release("v0.1.9-beta.2"), WINDOWS)
+    monkeypatch.setattr(updates, "latest_release", latest)
+    monkeypatch.setattr(updates, "_begin_download", lambda *args: pytest.fail("Consent has been withdrawn"))
+    updates._auto_update_once()

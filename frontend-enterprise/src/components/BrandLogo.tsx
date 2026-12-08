@@ -4,6 +4,7 @@ import logoMark from '../assets/LOGO.svg';
 export type BrandLogoProps = {
   /** Hide the "OpenBMB / StaffDeck" wordmark and only render the logo mark. */
   markOnly?: boolean;
+  name?: string;
   /** Size of the square logo mark in pixels. */
   markSize?: number;
   className?: string;
@@ -14,6 +15,7 @@ export type BrandLogoProps = {
 /** Brand logo lockup (logo mark + "OpenBMB" / "StaffDeck" wordmark). Figma node 504:7137. */
 export default function BrandLogo({
   markOnly = false,
+  name = 'StaffDeck',
   markSize = 28,
   className,
   wordmarkClassName,
@@ -22,7 +24,7 @@ export default function BrandLogo({
     <span className={cn('flex items-center gap-[8px] overflow-hidden p-[4px]', className)}>
       <img
         src={logoMark}
-        alt="StaffDeck"
+        alt={name}
         className="shrink-0"
         style={{ width: markSize, height: markSize }}
       />
@@ -32,7 +34,7 @@ export default function BrandLogo({
             OpenBMB
           </span> */}
           <strong className="text-[17px] font-semibold leading-none text-[#18181a]">
-            StaffDeck
+            {name}
           </strong>
         </span>
       )}

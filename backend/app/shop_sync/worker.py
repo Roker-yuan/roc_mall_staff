@@ -37,7 +37,8 @@ from app.shop_sync.models import (
     TmallShopSettings,
     shop_name_key,
 )
-from app.shop_sync.protected_settings import ShopSecretError, unprotect_export_password
+from app.shop_sync.protected_settings import ShopSecretError, unprotect_export_password, unprotect_login_password
+from app.shop_sync.models import ShopLoginSettings
 from app.shop_sync.quick_accountant import QuickAccountantError, export_orders as export_quick_accountant_orders
 from app.shop_sync.reports import ReportError, import_report
 
@@ -248,6 +249,18 @@ class ShopWorker:
             self._discard_unbound_profile(self.root / "profiles" / binding.id)
 
     def once(self, db: Session) -> bool:
+        reset = db.exec(
+            select(ShopLoginSettings).join(ShopConnection, ShopConnection.profile_id == ShopLoginSettings.profile_id)
+            .where(ShopConnection.platform == self.platform, ShopConnection.login_state == LoginState.UNBOUND,
+                   ShopLoginSettings.reset_session.is_(True))
+        ).first()
+        if reset:
+            shop = db.get(ShopConnection, reset.profile_id)
+            self.browser({**self._request(shop), "operation": "unbind"})
+            reset.reset_session = False
+            db.add(reset)
+            db.commit()
+            return True
         binding = db.exec(
             select(ShopBinding).where(ShopBinding.platform == self.platform, ShopBinding.state == BindingState.QUEUED)
             .order_by(ShopBinding.created_at, ShopBinding.id)
@@ -398,7 +411,22 @@ class ShopWorker:
         db.add(row)
         db.commit()
         try:
-            result = self.browser({**self._request(row), "operation": "login"})
+            settings = db.get(ShopLoginSettings, row.profile_id)
+            credentials = {}
+            if settings and settings.username and settings.password_encrypted:
+                credentials = {"username": settings.username, "password": unprotect_login_password(settings.password_encrypted, row)}
+            def progress(stage):
+                if stage == "waiting_verification":
+                    row.login_error = "请在店铺登录窗口完成验证码或安全验证"
+                    db.add(row)
+                    db.commit()
+            result = self.browser({
+                **self._request(row), "operation": "login", "credentials": credentials,
+                "resetSession": bool(settings and settings.reset_session), "on_progress": progress,
+            })
+            if settings and settings.reset_session:
+                settings.reset_session = False
+                db.add(settings)
             identity = result.get("identity")
             if (
                 not isinstance(identity, str)

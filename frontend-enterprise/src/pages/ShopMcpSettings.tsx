@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Plus, RefreshCw, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, RefreshCw, Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '@/api/client';
-import AppHeader from '@/components/AppHeader';
 import { Button, Input } from '@/components/ui';
-import { EnterpriseRoute } from '@/enums/routes';
 import ShopMcpConnectorDrawer from './ShopMcpConnectorDrawer';
 import {
   appLabels, formatMcpTime, isLocalMcp, mcpConnectorsUrl, mcpTenant, platformLabels, statusLabels,
@@ -20,7 +18,7 @@ const stateColors: Record<ConnectorStatus, string> = {
   revoked: 'border-border text-muted-foreground',
 };
 
-export default function ShopMcpSettings({ onLogout }: { onLogout: () => void }) {
+export default function ShopMcpSettings(_props: { onLogout: () => void }) {
   const [params, setParams] = useSearchParams();
   const search = params.get('search') ?? '';
   const [query, setQuery] = useState(search);
@@ -94,11 +92,7 @@ export default function ShopMcpSettings({ onLogout }: { onLogout: () => void }) 
 
   return (
     <div className="min-w-0">
-      <AppHeader title="MCP 接入" onLogout={onLogout} />
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-8 sm:py-6">
-        <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" asChild>
-          <a href={EnterpriseRoute.ShopSync}><ArrowLeft aria-hidden="true" /> 店铺采集</a>
-        </Button>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-xl font-semibold tracking-tight">MCP 连接器</h1>
           {local && <Button ref={createButton} onClick={(event) => openDrawer(event, 'new')}>

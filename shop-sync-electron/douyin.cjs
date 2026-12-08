@@ -1,3 +1,4 @@
+const { createAccountLogin } = require('./account-login.cjs');
 const path = require("node:path");
 const { orderAutomation } = require("./douyin-orders.cjs");
 
@@ -179,9 +180,11 @@ async function runDouyin(request, config, profileSession, progress, { openWindow
 
   try {
     await open(config.homePath);
+    const accountLogin = createAccountLogin(request, progress);
     const shop = await waitFor(async () => {
       if (contents.isDestroyed()) fail("抖店登录窗口已关闭，请重新扫码", "login_required");
       if (loginPage(contents, origin)) {
+        if (login) await accountLogin(contents);
         if (!login) fail("抖店登录已失效，请重新登录", "login_required");
         const hint = await smsLoginHint(contents);
         window.setTitle(hint ? `StaffDeck · 抖店工作台 · ${hint}` : title);

@@ -1,3 +1,5 @@
+import AppHeader from './AppHeader';
+import { clearEnterpriseAuthSession } from '../auth';
 import { useMemo } from 'react';
 import {
   DropdownMenu,
@@ -38,7 +40,6 @@ import IconChat from '../assets/icons/action-chat.svg?react';
 import IconToggle from '../assets/icons/action-toggle.svg?react';
 import IconHeaderCollapse from '../assets/icons/header-collapse.svg?react';
 import IconAccounts from '../assets/icons/sys-accounts.svg?react';
-import IconModels from '../assets/icons/sys-models.svg?react';
 import IconChevronDown from '../assets/icons/chevron-down.svg?react';
 import IconAdd from '../assets/icons/add.svg?react';
 import IconSort from '../assets/icons/sort.svg?react';
@@ -59,7 +60,6 @@ type NavItem = {
 const PRIMARY_NAV: NavItem[] = [
   { route: EnterpriseRoute.Platform, label: '开放广场平台', Icon: IconPlatform },
   { route: EnterpriseRoute.Agents, label: '我的数字员工', Icon: IconAgents },
-  { route: EnterpriseRoute.Channels, label: '渠道接入', Icon: IconGlobe },
 ];
 
 const PROFILE_NAV: NavItem[] = [
@@ -79,7 +79,6 @@ const CAPABILITY_NAV: NavItem[] = [
 const SYSTEM_NAV: NavItem[] = [
   { route: EnterpriseRoute.ShopSync, label: '店铺采集', Icon: IconBriefcase },
   { route: EnterpriseRoute.Accounts, label: '账号管理', Icon: IconAccounts },
-  { route: EnterpriseRoute.Models, label: '模型配置', Icon: IconModels },
 ];
 
 function primaryNavItems(isAdmin: boolean): NavItem[] {
@@ -535,6 +534,7 @@ function CollapsedSidebar({
             </TooltipContent>
           </Tooltip>
         </div>
+        <AppHeader accountOnly modelSetupAttention={modelSetupAttention} onNavigate={onNavigate} onLogout={() => { clearEnterpriseAuthSession(); window.location.reload(); }} />
       </div>
     </div>
   );
@@ -644,6 +644,7 @@ function ManagementSidebar({
 
       <SidebarFooter className="px-[20px] pb-[20px] group-data-[collapsible=icon]:px-[20px]">
         <SidebarFooterActions onOpenChat={onOpenChat} />
+        <AppHeader accountOnly modelSetupAttention={modelSetupAttention} onNavigate={onNavigate} onLogout={() => { clearEnterpriseAuthSession(); window.location.reload(); }} />
       </SidebarFooter>
       </div>
     </Sidebar>
@@ -1241,6 +1242,7 @@ function ChatSidebarVariant({
 
         <SidebarFooter className="px-[20px]">
           <ChatFooterActions onOpenAdmin={onOpenAdmin} />
+          <AppHeader accountOnly onLogout={() => { clearEnterpriseAuthSession(); window.location.reload(); }} />
         </SidebarFooter>
       </div>
     </Sidebar>

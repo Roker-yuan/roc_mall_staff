@@ -1,3 +1,4 @@
+const { createAccountLogin } = require('./account-login.cjs');
 const path = require('node:path');
 const { exportJDOrders, orderExportPath } = require('./jd-orders.cjs');
 const { exportShangzhi, shangzhiCenter, shangzhiDimensions } = require('./jd-shangzhi.cjs');
@@ -152,11 +153,13 @@ async function runJD(request, config, profileSession, progress, { openWindow, be
     });
     let wrongShop = false;
     let reachedPortal = false;
+    const accountLogin = createAccountLogin(request, progress);
     const shop = await waitFor(async () => {
       if (contents.isDestroyed()) fail('京麦窗口已关闭，请重新打开', 'login_required');
       const url = contents.getURL();
       if (navigationError && !allowed(url)) fail('无法打开京麦工作台，请检查网络后重试');
       if (loginPage(url)) {
+        if (login) await accountLogin(contents);
         if (!login) fail('京麦登录已失效，请重新登录', 'login_required');
         await progress('waiting_scan');
         return null;

@@ -114,7 +114,7 @@ describe('ShopSyncPage', () => {
     const tmall = within(screen.getByRole('tabpanel', { name: '天猫' }));
     expect(await tmall.findByRole('button', { name: '店铺绑定' })).toBeTruthy();
     expect(tmall.getByRole('button', { name: '同步订单和退款' })).toBeTruthy();
-    expect(tmall.queryByRole('button', { name: '设置' })).toBeNull();
+    expect(tmall.getByRole('button', { name: '设置' })).toBeTruthy();
   });
 
   it('starts automatic Douyin orders collection and shows when the platform requires verification', async () => {
@@ -214,6 +214,8 @@ describe('ShopSyncPage', () => {
     render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: '设置' }));
+    const settings = await screen.findByRole('dialog', { name: '店铺设置' });
+    await user.click(within(settings).getByRole('button', { name: '配置导出密码' }));
     const dialog = await screen.findByRole('dialog', { name: '天猫店铺设置' });
     const password = within(dialog).getByLabelText('快计师导出密码') as HTMLInputElement;
     await waitFor(() => expect(password.disabled).toBe(false));

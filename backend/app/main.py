@@ -63,6 +63,7 @@ def on_startup() -> None:
     with Session(engine) as db:
         seed_demo_data(db)
     start_background_worker()
+    desktop_updates.start_auto_updates()
     start_channel_services()
     if sys.platform in ("win32", "darwin") and is_frozen():
         start_packaged_worker()
@@ -75,6 +76,7 @@ def on_shutdown() -> None:
     if sys.platform in ("win32", "darwin") and is_frozen():
         stop_packaged_worker()
     stop_channel_services()
+    desktop_updates.stop_auto_updates()
     stop_background_worker()
     shutdown_async_jobs()
 

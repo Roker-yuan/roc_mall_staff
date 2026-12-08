@@ -23,8 +23,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 RUN_DIR = ROOT_DIR / ".dev"
 LOG_DIR = RUN_DIR / "logs"
 SERVICE_NAMES = ("supervisor", "app", "backend", "enterprise", "chat")
-DEFAULT_PORT_RANGE_START = 5173
-DEFAULT_PORT_RANGE_END = 5199
+PORT_FALLBACK_COUNT = 26
 
 
 def _env_flag(name: str, default: bool = False) -> bool:
@@ -123,13 +122,14 @@ def _listening_pids(port: int) -> list[int]:
 
 
 def _port_available(host: str, port: int) -> bool:
-    bind_host = "0.0.0.0" if host == "0.0.0.0" else host
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
-            # 与 uvicorn 监听行为保持一致:不设 REUSEADDR 时,刚停止的进程
-            # 留下的 TIME_WAIT 连接会让 bind 失败,被误判为端口被占而漂移。
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind((bind_host, port))
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                # Allow an immediate restart after connections enter TIME_WAIT.
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((host, port))
             return True
         except OSError:
             return False
@@ -163,34 +163,31 @@ def _env_int(name: str, default: int) -> int:
 
 
 def _port_candidates(preferred: int) -> list[int]:
-    if not (os.environ.get("ULTRARAG_PORT_RANGE_START") or os.environ.get("ULTRARAG_PORT_RANGE_END")):
-        return [preferred]
-    start = _env_int("ULTRARAG_PORT_RANGE_START", DEFAULT_PORT_RANGE_START)
-    end = _env_int("ULTRARAG_PORT_RANGE_END", DEFAULT_PORT_RANGE_END)
+    start = _env_int("ULTRARAG_PORT_RANGE_START", preferred)
+    end = _env_int("ULTRARAG_PORT_RANGE_END", min(start + PORT_FALLBACK_COUNT, 65535))
     if start > end:
         start, end = end, start
+    if not (1 <= preferred <= 65535 and 1 <= start <= end <= 65535):
+        raise RuntimeError("StaffDeck ports must be between 1 and 65535.")
     return [preferred] + [port for port in range(start, end + 1) if port != preferred]
 
 
-def _select_available_port(host: str, preferred: int) -> int:
+def _select_available_port(host: str, preferred: int, *, reserved_port: int | None = None) -> int:
     candidates = _port_candidates(preferred)
-    if len(candidates) == 1:
-        return preferred
     for port in candidates:
-        if _port_available(host, port):
+        if port != reserved_port and _port_available(host, port):
             return port
     raise RuntimeError(f"No available StaffDeck port in {candidates[0]}-{candidates[-1]}")
 
 
 def _restore_runtime_port() -> None:
-    if "APP_PORT" in os.environ:
-        return
     try:
         value = _app_port_file().read_text(encoding="utf-8").strip()
     except OSError:
         return
     if value.isdigit():
-        os.environ["APP_PORT"] = value
+        port_variable = "ENTERPRISE_PORT" if os.environ.get("SINGLE_PORT") == "0" else "APP_PORT"
+        os.environ[port_variable] = value
 
 
 def _npm_executable() -> str:
@@ -275,18 +272,25 @@ def command_up(detach_flag: bool) -> int:
     supervisor = _load_supervisor()
     supervisor.validate_prerequisites()
     stop_services(verbose=False)
+    if supervisor.SINGLE_PORT:
+        _build_frontend()
     force_ports = _env_flag("FORCE_PORTS")
-    if supervisor.SINGLE_PORT and not force_ports:
-        preferred_port = int(supervisor.APP_PORT)
-        selected_port = _select_available_port(supervisor.APP_HOST, preferred_port)
+    if not force_ports:
+        if supervisor.SINGLE_PORT:
+            port_variable = "APP_PORT"
+            host, preferred_port = supervisor.APP_HOST, int(supervisor.APP_PORT)
+            reserved_port = None
+        else:
+            port_variable = "ENTERPRISE_PORT"
+            host, preferred_port = supervisor.ENTERPRISE_HOST, int(supervisor.ENTERPRISE_PORT)
+            reserved_port = int(supervisor.BACKEND_PORT)
+        selected_port = _select_available_port(host, preferred_port, reserved_port=reserved_port)
         if selected_port != preferred_port:
             print(f"Port {preferred_port} is in use; using {selected_port} instead.")
-            os.environ["APP_PORT"] = str(selected_port)
+            os.environ[port_variable] = str(selected_port)
             supervisor = importlib.reload(supervisor)
     for host, port in _service_ports(supervisor):
         _ensure_port_available(host, port, force_ports)
-    if supervisor.SINGLE_PORT:
-        _build_frontend()
 
     if not detach:
         print("StaffDeck development services are starting. Press Ctrl-C to stop.")

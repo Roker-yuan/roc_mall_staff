@@ -3,7 +3,7 @@ import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue }
 import { ShopPlatform, ShopRunState } from '@/enums/shopSync';
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
 import {
-  HISTORY_PAGE_SIZE, periodText, reportName, runBadge, shanghaiTime, transactionReports,
+  HISTORY_PAGE_SIZE, periodText, reportName, requestedReports, runBadge, shanghaiTime, transactionReports,
   type HistoryStatus, type ReportSelection, type RunHistory, type ShopReport, type ShopRun,
 } from './shopSyncReports';
 
@@ -78,7 +78,7 @@ export default function ShopSyncHistory({ history, platform, reports, loading, h
                   <tr key={run.id} className="border-t border-border align-top">
                     <td className="px-4 py-3 font-medium sm:px-5">
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
-                        {(run.report_kind ? [run.report_kind] : transactionReports).map((kind) => {
+                        {requestedReports(run).map((kind) => {
                           const found = run.reports.find((item) => item.kind === kind);
                           return <span key={kind}>{reportName(kind, platform)}
                             {found && platform === ShopPlatform.Tmall && transactionReports.includes(kind) && ` · ${found.row_count} 条`}
@@ -97,7 +97,8 @@ export default function ShopSyncHistory({ history, platform, reports, loading, h
                         <Button key={item.kind} type="button" variant="link" className="h-auto p-0"
                           aria-label={`下载${reportName(item.kind, platform)}`} disabled={locked} onClick={() => onDownload(run, item)}>
                           <Download aria-hidden="true" className="size-3.5" />
-                          {platform === ShopPlatform.Tmall && transactionReports.includes(item.kind) ? `下载${reportName(item.kind, platform)}` : '下载'}
+                          {run.report_kinds || (platform === ShopPlatform.Tmall && transactionReports.includes(item.kind))
+                            ? `下载${reportName(item.kind, platform)}` : '下载'}
                         </Button>
                       ))}
                       {run.status === ShopRunState.Failed && <Button size="sm" variant="outline" disabled={!canRetry} onClick={() => onRetry(run)}>补跑</Button>}

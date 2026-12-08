@@ -1,7 +1,24 @@
 from sqlalchemy import Connection, MetaData, Table, inspect
 from sqlalchemy.schema import CreateTable
 
-from app.shop_sync.models import ShopBinding, ShopConnection, ShopPlatform, ShopRecord, ShopRun, shop_name_key
+from app.shop_sync.models import ShopBinding, ShopConnection, ShopMcpConnector, ShopPlatform, ShopRecord, ShopRun, shop_name_key
+
+
+def migrate_mcp_permissions(connection: Connection) -> None:
+    table = ShopMcpConnector.__table__.name
+    columns = {col["name"] for col in inspect(connection).get_columns(table)}
+    for column, sql_type in (
+        ("collect_shop_ids", "JSON"),
+        ("last_used_at", "TIMESTAMP"),
+        ("client_app", "VARCHAR"),
+        ("paused_at", "TIMESTAMP"),
+        ("revoked_at", "TIMESTAMP"),
+    ):
+        if column not in columns:
+            connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+    connection.exec_driver_sql(
+        f"CREATE INDEX IF NOT EXISTS ix_shop_mcp_tenant_created ON {table} (tenant_id, created_at, id)"
+    )
 
 
 def migrate_store_scoping(connection: Connection) -> None:
@@ -62,6 +79,16 @@ def migrate_report_kind(connection: Connection) -> None:
     table = ShopRun.__table__.name
     if "report_kind" not in {col["name"] for col in inspect(connection).get_columns(table)}:
         connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN report_kind VARCHAR")
+
+
+def migrate_report_batches(connection: Connection) -> None:
+    table = ShopRun.__table__.name
+    columns = {col["name"] for col in inspect(connection).get_columns(table)}
+    for column in ("report_kinds", "failed_report_kinds"):
+        if column not in columns:
+            connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} JSON")
+    if "current_report_kind" not in columns:
+        connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN current_report_kind VARCHAR")
 
 
 def migrate_open_request(connection: Connection) -> None:

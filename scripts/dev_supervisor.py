@@ -26,12 +26,13 @@ def env_value(name: str, default: str) -> str:
 
 
 SINGLE_PORT = env_value("SINGLE_PORT", "1") != "0"
+DEFAULT_DEV_PORT = "9527"
 APP_HOST = env_value("APP_HOST", "127.0.0.1")
-APP_PORT = env_value("APP_PORT", "9826")
+APP_PORT = env_value("APP_PORT", DEFAULT_DEV_PORT)
 BACKEND_HOST = env_value("BACKEND_HOST", "127.0.0.1")
 BACKEND_PORT = env_value("BACKEND_PORT", "8000")
 ENTERPRISE_HOST = env_value("ENTERPRISE_HOST", "127.0.0.1")
-ENTERPRISE_PORT = env_value("ENTERPRISE_PORT", "5173")
+ENTERPRISE_PORT = env_value("ENTERPRISE_PORT", DEFAULT_DEV_PORT)
 AUTO_RESTART = env_value("AUTO_RESTART", "1") != "0"
 STARTUP_GRACE_SECONDS = float(env_value("DEV_STARTUP_TIMEOUT", "180"))
 
@@ -314,9 +315,9 @@ def main() -> int:
     supervisor_pid = os.getpid()
     supervisor_pid_file = RUN_DIR / "supervisor.pid"
     app_port_file = RUN_DIR / "app.port"
+    public_port = APP_PORT if SINGLE_PORT else ENTERPRISE_PORT
     supervisor_pid_file.write_text(f"{supervisor_pid}\n", encoding="utf-8")
-    if SINGLE_PORT:
-        app_port_file.write_text(f"{APP_PORT}\n", encoding="utf-8")
+    app_port_file.write_text(f"{public_port}\n", encoding="utf-8")
     validate_prerequisites()
     services = build_services()
     stopping = False
@@ -343,8 +344,7 @@ def main() -> int:
         for service in services:
             service.stop()
         remove_pid_file(supervisor_pid_file, supervisor_pid)
-        if SINGLE_PORT:
-            remove_port_file(app_port_file, APP_PORT)
+        remove_port_file(app_port_file, public_port)
         log("supervisor stopped")
     return 0
 

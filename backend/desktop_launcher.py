@@ -16,8 +16,8 @@ from urllib.parse import urlsplit
 
 APP_NAME = "StaffDeck"
 APP_ID = "ai.staffdeck.desktop"
-DEFAULT_PORT_RANGE_START = 5173
-DEFAULT_PORT_RANGE_END = 5199
+DEFAULT_PORT_RANGE_START = 9826
+DEFAULT_PORT_RANGE_END = 9852
 _MACOS_DELEGATE_REF = None
 _MACOS_INSTANCE_LOCK_HANDLE = None
 STAFFDECK_ICON_PNG = ("packaging", "assets", "staffdeck.png")
@@ -51,6 +51,10 @@ def apply_runtime_env(cfg: dict | None = None) -> None:
 
     cfg = cfg or build_server_config()
     origin = f"http://{cfg['host']}:{cfg['port']}"
+    if cfg["host"] == "127.0.0.1":
+        os.environ["STAFFDECK_MCP_LISTEN_PORT"] = str(cfg["port"])
+    else:
+        os.environ.pop("STAFFDECK_MCP_LISTEN_PORT", None)
     os.environ.setdefault("TOOL_BASE_URL", origin)
     existing_cors = os.environ.get("CORS_ORIGINS", "")
     if origin not in existing_cors:
@@ -64,8 +68,15 @@ def apply_runtime_env(cfg: dict | None = None) -> None:
 
 def port_in_use(host: str, port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.5)
-        return sock.connect_ex((host, port)) == 0
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((host, port))
+            return False
+        except OSError:
+            return True
 
 
 def _env_int(name: str, default: int) -> int:
@@ -83,20 +94,25 @@ def _port_candidates() -> list[int]:
     end = _env_int("ULTRARAG_PORT_RANGE_END", DEFAULT_PORT_RANGE_END)
     if start > end:
         start, end = end, start
+    if not 1 <= start <= end <= 65535:
+        raise RuntimeError(f"{APP_NAME} 的端口范围必须在 1 到 65535 之间")
 
     candidates = list(range(start, end + 1))
     explicit = os.environ.get("ULTRARAG_PORT")
     if explicit:
         port = _env_int("ULTRARAG_PORT", DEFAULT_PORT_RANGE_START)
+        if not 1 <= port <= 65535:
+            raise RuntimeError("ULTRARAG_PORT 必须在 1 到 65535 之间")
         candidates = [port] + [candidate for candidate in candidates if candidate != port]
     return candidates
 
 
 def find_available_port(host: str) -> int:
-    for port in _port_candidates():
+    candidates = _port_candidates()
+    for port in candidates:
         if not port_in_use(host, port):
             return port
-    first, last = _port_candidates()[0], _port_candidates()[-1]
+    first, last = candidates[0], candidates[-1]
     raise RuntimeError(f"{APP_NAME} 可用端口耗尽：{first}-{last} 都已被占用")
 
 

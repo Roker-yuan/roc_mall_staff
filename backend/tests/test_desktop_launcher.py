@@ -24,7 +24,7 @@ def test_build_server_config_defaults(monkeypatch) -> None:
     monkeypatch.setattr(desktop_launcher, "port_in_use", lambda _host, _port: False)
     cfg = desktop_launcher.build_server_config()
     assert cfg["host"] == "127.0.0.1"
-    assert cfg["port"] == 5173
+    assert cfg["port"] == 9826
     assert cfg["app"] == "single_port_app:app"
 
 
@@ -38,9 +38,9 @@ def test_build_server_config_env_override(monkeypatch) -> None:
 
 def test_build_server_config_uses_next_port_in_range(monkeypatch) -> None:
     _clear_port_env(monkeypatch)
-    monkeypatch.setattr(desktop_launcher, "port_in_use", lambda _host, port: port == 5173)
+    monkeypatch.setattr(desktop_launcher, "port_in_use", lambda _host, port: port in {9826, 9827})
     cfg = desktop_launcher.build_server_config()
-    assert cfg["port"] == 5174
+    assert cfg["port"] == 9828
 
 
 def test_build_server_config_honors_custom_port_range(monkeypatch) -> None:

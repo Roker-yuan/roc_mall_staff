@@ -26,7 +26,6 @@ from app.shop_sync.catalog import platform_catalog
 from app.shop_sync.models import (
     BindingState,
     REPORT_LABELS,
-    TRANSACTION_REPORTS,
     LoginState,
     ReportKind,
     RunState,
@@ -242,6 +241,7 @@ class ShopWorker:
                 run.error = f"上次{platform_catalog()[self.platform].name}采集窗口已关闭，请补跑后下载报表"
             else:
                 run.status = RunState.QUEUED
+            run.current_report_kind = None
             db.add(run)
         db.commit()
         for binding in interrupted:
@@ -421,6 +421,8 @@ class ShopWorker:
             if waiting:
                 waiting.status = RunState.QUEUED
                 waiting.error = None
+                waiting.current_report_kind = None
+                waiting.failed_report_kinds = None
                 db.add(waiting)
         except BrowserError as exc:
             row.login_state = LoginState.REQUIRED
@@ -455,31 +457,46 @@ class ShopWorker:
 
     def run(self, db: Session, run: ShopRun) -> None:
         run.status = RunState.RUNNING
+        run.current_report_kind = None
+        run.failed_report_kinds = None
         db.add(run)
         db.commit()
         row = db.get(ShopConnection, run.connection_id)
         login_error = None
         report_errors = []
+        failed_kinds = []
         try:
             if row is None or row.tenant_id != run.tenant_id or row.platform != run.platform:
                 raise BrowserError("采集任务找不到对应店铺")
             if row.login_state != LoginState.CONNECTED or not row.identity:
                 raise LoginRequired("请重新登录已绑定店铺")
-            kinds = (ReportKind(run.report_kind),) if run.report_kind else TRANSACTION_REPORTS
+            kinds = run.requested_reports()
             supported = platform_catalog()[self.platform].report_kinds
             if any(kind not in supported for kind in kinds):
                 raise BrowserError("当前版本暂不支持该报表")
             for kind in kinds:
                 if db.get(ShopReport, (run.id, kind)):
                     continue
+                if run.report_kinds:
+                    run.current_report_kind = kind
+                    run.status = RunState.RUNNING
+                    db.add(run)
+                    db.commit()
                 try:
                     self._collect(db, row, run, kind)
                 except VerificationRequired as exc:
                     login_error = str(exc)
+                    if run.report_kinds:
+                        break
                 except LoginRequired:
                     raise
                 except (BrowserError, ReportError, QuickAccountantError, ShopSecretError) as exc:
                     db.rollback()
+                    failed_kinds.append(kind)
+                    if run.report_kinds:
+                        run.failed_report_kinds = list(failed_kinds)
+                        db.add(run)
+                        db.commit()
                     label = REPORT_LABELS[kind]
                     report_errors.append(f"{label}采集失败。{exc}")
         except LoginRequired as exc:
@@ -489,6 +506,8 @@ class ShopWorker:
             report_errors.append(str(exc))
         except Exception:
             db.rollback()
+            if run.current_report_kind:
+                failed_kinds.append(run.current_report_kind)
             logger.exception("Shop report processing failed for %s", run.id)
             report_errors.append("报表解析或入库失败，请查看采集机日志后补跑")
         if login_error:
@@ -504,6 +523,10 @@ class ShopWorker:
         else:
             run.status = RunState.SUCCEEDED
             run.error = None
+        if not login_error:
+            run.current_report_kind = None
+        if run.report_kinds:
+            run.failed_report_kinds = failed_kinds
         db.add(run)
         db.commit()
 

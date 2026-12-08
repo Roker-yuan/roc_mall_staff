@@ -66,10 +66,12 @@ def on_startup() -> None:
     start_channel_services()
     if sys.platform in ("win32", "darwin") and is_frozen():
         start_packaged_worker()
+    shop_mcp.publish_discovery(app)
 
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    shop_mcp.remove_discovery(app)
     if sys.platform in ("win32", "darwin") and is_frozen():
         stop_packaged_worker()
     stop_channel_services()

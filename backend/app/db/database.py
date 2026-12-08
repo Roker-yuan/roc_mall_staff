@@ -67,7 +67,9 @@ def init_db() -> None:
     import app.db.models  # noqa: F401
     import app.shop_sync.models  # noqa: F401
     from app.shop_sync.migrations import (
+        migrate_mcp_permissions,
         migrate_open_request,
+        migrate_report_batches,
         migrate_report_kind,
         migrate_shop_platforms,
         migrate_shop_session,
@@ -80,9 +82,15 @@ def init_db() -> None:
         with _sqlite_immediate_connection() as connection:
             migrate_store_scoping(connection)
             migrate_report_kind(connection)
+            migrate_report_batches(connection)
             migrate_open_request(connection)
             migrate_shop_session(connection)
             migrate_shop_platforms(connection)
+            migrate_mcp_permissions(connection)
+    else:
+        with engine.begin() as connection:
+            migrate_mcp_permissions(connection)
+            migrate_report_batches(connection)
     _migrate_sqlite_skill_schema()
 
 

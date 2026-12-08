@@ -10,6 +10,11 @@ From the repository root, prefer:
 scripts/dev_up.sh
 ```
 
+Windows 可运行 `scripts/dev_up.ps1`。开发环境默认使用 `9527`，安装版默认使用
+`9826`。首选端口被占用时，启动器会在各自的端口范围内顺序选择可用端口。
+可通过开发启动输出或 `scripts/dev_status.ps1`（macOS/Linux 上用 `scripts/dev_status.sh`）
+查看实际端口。使用安装版的 MCP 时，以「店铺采集 → MCP 接入」显示的地址为准。
+
 For backend-only debugging:
 
 ```bash
@@ -17,10 +22,10 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
-.venv/bin/uvicorn single_port_app:app --host 127.0.0.1 --port 5173
+.venv/bin/uvicorn single_port_app:app --host 127.0.0.1 --port 9527
 ```
 
-Swagger UI: `http://localhost:5173/docs`
+Swagger UI opens at `http://localhost:9527/docs` with the default development port.
 
 The current production schema migration path supports SQLite only. Non-SQLite
 database URLs are not a supported deployment configuration.
@@ -112,7 +117,11 @@ StaffDeck 会恢复最小化的千牛窗口，从千牛应用中心自动打开�
 
 ### 让 WorkBuddy 等本机应用调用店铺采集
 
-用管理员账号打开「店铺采集 → MCP 接入」，为连接器勾选店铺。需要提交任务时勾选「允许发起采集」。创建后复制仅显示一次的令牌和本机 MCP 地址。撤销后，该令牌立即失效。
+用管理员账号打开「店铺采集 → MCP 接入」，给每家店选择「仅查询」或「查询和采集」。创建时复制连接令牌。绑定新店后，在原连接器点「编辑授权」添加店铺，继续使用原令牌。撤销连接器后，该令牌立即失效。
+
+打开「连接 WorkBuddy 或其他本机客户端」可复制当前实例的 MCP 地址和 WorkBuddy 配置。WorkBuddy 配置中的 Python、脚本和服务地址来自当前运行的 StaffDeck。将其中的令牌文件路径改成实际路径，再在 WorkBuddy 保存配置。调用成功后，重新打开设置可查看连接器的最近调用时间。
+
+新版桌面端生成的配置使用 `--discovery-file` 定位当前端口。已配置固定端口的 WorkBuddy 用户可复制一次新版配置，继续使用原令牌文件。之后重启桌面端或端口变化时，可继续使用同一份配置。固定 URL 模式仍可用于源码联调。
 
 支持本机 Streamable HTTP 的客户端可使用页面显示的地址，并设置请求头 `Authorization: Bearer <连接令牌>`。WorkBuddy 等本地客户端也可通过以下 STDIO 配置连接。将 Python、脚本和 MCP 地址换成当前机器的值，并在启动 MCP 子进程时注入 `STAFFDECK_MCP_TOKEN`。
 
@@ -136,11 +145,15 @@ WorkBuddy 桌面版从「专家·技能·连接器 → 连接器 → 自定义�
 | 工具 | 操作 |
 | --- | --- |
 | `staffdeck_list_shops` | 查询已授权店铺及可采集报表。 |
-| `staffdeck_start_collection` | 传入店铺 ID、报表类型和北京时间日期，返回任务编号。同一店铺的报表依次提交。 |
+| `staffdeck_start_collection` | 传入店铺 ID 和北京时间日期。单份使用 `report_kind`，同店多份使用 `report_kinds`。 |
 | `staffdeck_get_progress` | 传入任务编号，查询状态以及需要在 StaffDeck 完成的操作。 |
+| `staffdeck_list_runs` | 支持按店铺、平台、报表、状态和报表日期筛选。用 `next_offset` 继续翻页。 |
+| `staffdeck_retry_collection` | 经用户请求补跑原任务。等待登录时须先在 StaffDeck 完成登录，需要该店铺的采集权限。 |
 | `staffdeck_get_result` | 传入任务编号查看结果，或传入店铺 ID 查看近期归档。原文件从 StaffDeck 采集记录下载。 |
 
-客户端可以先查抖店已有归档，再提交昨天的订单报表，按任务编号查状态。遇到登录验证、导出密码或需要手动导出的报表时，在 StaffDeck 继续操作。
+客户端查询范围为当前连接器获准访问的店铺。查询结果为空时，可在 StaffDeck 查看店铺绑定及连接器授权。遇到登录验证、导出密码或需要手动导出的报表时，在 StaffDeck 继续操作。
+
+例如，使用 `report_kinds: ["orders", "refunds"]` 可按顺序提交同一抖店、同一日期范围的订单和售后。多个报表共用一个任务编号。通过进度和结果工具查看每份报表的状态和归档。遇到验证时先在 StaffDeck 完成登录，继续后会跳过已归档的文件。个别报表失败时，已成功的文件仍可在采集记录中下载。
 
 ## General Skill Code Runtime
 

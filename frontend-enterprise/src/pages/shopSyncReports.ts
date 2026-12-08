@@ -8,6 +8,9 @@ export type ShopRun = {
   start_date: string;
   end_date: string;
   report_kind?: ShopReportKind | null;
+  report_kinds?: ShopReportKind[] | null;
+  failed_report_kinds?: ShopReportKind[] | null;
+  current_report_kind?: ShopReportKind | null;
   created_at?: string;
   status: ShopRunState;
   error: string | null;
@@ -67,18 +70,25 @@ export function reportName(kind: ShopReportKind, platform: ShopPlatform): string
   return reportLabel[kind];
 }
 
+export function requestedReports(run: ShopRun): readonly ShopReportKind[] {
+  return run.report_kinds ?? (run.report_kind ? [run.report_kind] : transactionReports);
+}
+
 export function runBadge(run: ShopRun, platform: ShopPlatform): [BadgeTone, string] {
+  if (run.report_kinds && run.status === ShopRunState.Failed && run.reports.length > 0) {
+    return ['orange', `已归档 ${run.reports.length}/${run.report_kinds.length} 份`];
+  }
   if (platform === ShopPlatform.Douyin && run.status === ShopRunState.WaitingPlatformDownload) {
     return ['orange', '等待抖店验证'];
   }
   if (platform === ShopPlatform.JD && run.status === ShopRunState.WaitingPlatformDownload) {
-    return ['orange', run.report_kind === ShopReportKind.JDOrders ? '等待京麦生成报表' : '等待商智生成报表'];
+    return ['orange', (run.current_report_kind ?? run.report_kind) === ShopReportKind.JDOrders ? '等待京麦生成报表' : '等待商智生成报表'];
   }
   if (platform === ShopPlatform.Pinduoduo && run.status === ShopRunState.WaitingPlatformDownload) {
     return ['orange', '等待在拼多多下载'];
   }
   return run.status === ShopRunState.Succeeded
-    && (platform === ShopPlatform.Douyin || platform === ShopPlatform.JD || platform === ShopPlatform.Pinduoduo || externalReports.some((kind) => kind === run.report_kind))
+    && (run.report_kinds || platform === ShopPlatform.Douyin || platform === ShopPlatform.JD || platform === ShopPlatform.Pinduoduo || externalReports.some((kind) => kind === run.report_kind))
     ? ['green', '已归档'] : statusLabels[run.status];
 }
 

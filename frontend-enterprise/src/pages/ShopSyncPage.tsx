@@ -10,10 +10,10 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, TENANT_ID } from '@/api/client';
 import { ShopBindingState, ShopLoginState, ShopPlatform, ShopReportKind, ShopRunState } from '@/enums/shopSync';
+import { EnterpriseRoute } from '@/enums/routes';
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
 import type { BadgeTone } from './scheduled-tasks/shared';
 import TmallShopSettings from './TmallShopSettings';
-import ShopMcpSettings from './ShopMcpSettings';
 import ShopPlatformPreview, { type ReportGroup } from './ShopPlatformPreview';
 import ShopSyncHistory from './ShopSyncHistory';
 import {
@@ -137,7 +137,7 @@ export default function ShopSyncPage({ onLogout }: { onLogout: () => void }) {
       <AppHeader title="店铺采集" onLogout={onLogout} />
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-8 sm:py-6">
         {catalog && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname) && <div className="mb-3 flex justify-end">
-          <ShopMcpSettings platforms={platforms.filter(({ id }) => catalog.some((item) => item.id === id && item.binding_enabled))} />
+          <Button size="sm" variant="outline" asChild><a href={EnterpriseRoute.ShopMcp}>MCP 接入</a></Button>
         </div>}
         <Tabs value={platform} onValueChange={setPlatform} activationMode="manual" className="gap-4 sm:gap-5">
           <TabsList aria-label="采集平台"
@@ -523,7 +523,12 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
           <div aria-live="polite" className="mt-3 space-y-2 text-sm">
             {task ? (
               <>
-                <p className="font-medium">{task.report_kind ? reportName(task.report_kind, platform) : '订单和退款'}</p>
+                <p className="font-medium">{task.report_kinds
+                  ? `多报表采集（${task.report_kinds.length} 份）`
+                  : task.report_kind ? reportName(task.report_kind, platform) : '订单和退款'}</p>
+                {task.current_report_kind && <p className="text-xs text-muted-foreground">
+                  当前报表 {reportName(task.current_report_kind, platform)}
+                </p>}
                 <p className="text-xs text-muted-foreground tabular-nums">{periodText(task)}</p>
                 <p className="flex items-center gap-2">
                   {task.status === ShopRunState.Succeeded && <CircleCheck aria-hidden="true" className="size-4 text-primary" />}

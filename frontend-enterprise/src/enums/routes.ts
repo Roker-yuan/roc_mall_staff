@@ -15,5 +15,6 @@ export enum EnterpriseRoute {
   Tools = '/enterprise/tools',
   Accounts = '/enterprise/accounts',
   ShopSync = '/enterprise/shop-sync',
+  ShopMcp = '/enterprise/shop-sync/mcp',
   Models = '/enterprise/models',
 }

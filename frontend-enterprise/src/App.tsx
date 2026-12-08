@@ -54,6 +54,7 @@ import ModelsPage from "./pages/ModelsPage";
 import OpenPlatformPage from "./pages/OpenPlatformPage";
 import SkillsPage from "./pages/SkillsPage";
 import ShopSyncPage from "./pages/ShopSyncPage";
+import ShopMcpSettings from "./pages/ShopMcpSettings";
 import {
   ScheduledTaskEditPage,
   ScheduledTaskNewPage,
@@ -150,7 +151,9 @@ function Shell({
   const accountRoleLabel = isAdmin ? "管理员" : "";
   const isDistillRoute = location.pathname === "/enterprise/skills/distill";
   const selected =
-    location.pathname === "/enterprise"
+    location.pathname === EnterpriseRoute.ShopMcp
+      ? EnterpriseRoute.ShopSync
+      : location.pathname === "/enterprise"
       ? "/enterprise/dashboard"
       : location.pathname.startsWith("/enterprise/platform")
         ? "/enterprise/platform"
@@ -698,6 +701,16 @@ function Shell({
                 element={
                   isAdmin ? (
                     <ShopSyncPage onLogout={onLogout} />
+                  ) : (
+                    <Navigate to={EnterpriseRoute.Gallery} replace />
+                  )
+                }
+              />
+              <Route
+                path={EnterpriseRoute.ShopMcp}
+                element={
+                  isAdmin ? (
+                    <ShopMcpSettings onLogout={onLogout} />
                   ) : (
                     <Navigate to={EnterpriseRoute.Gallery} replace />
                   )

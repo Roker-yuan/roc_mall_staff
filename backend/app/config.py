@@ -15,8 +15,8 @@ class Settings(BaseSettings):
     model_thinking_mode: str = ""
     model_thinking_models: str = ""
     tool_timeout_seconds: float = 8.0
-    tool_base_url: str = "http://localhost:5173"
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    tool_base_url: str = "http://localhost:9527"
+    cors_origins: str = "http://localhost:9527,http://127.0.0.1:9527"
     general_skill_runtime_python: str = ""
     general_skill_runtime_venv: str = ""
     general_skill_runtime_packages: str = "requests,httpx"

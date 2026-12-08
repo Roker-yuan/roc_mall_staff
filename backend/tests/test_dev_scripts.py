@@ -37,11 +37,15 @@ def test_pid_alive_recognizes_current_process() -> None:
     assert process_utils.pid_alive(os.getpid())
 
 
-def test_dev_cli_reports_conflict_on_fixed_default_port(monkeypatch) -> None:
-    monkeypatch.delenv("APP_PORT", raising=False)
-    monkeypatch.delenv("SINGLE_PORT", raising=False)
+@pytest.mark.parametrize("single_port", ["1", "0"])
+def test_dev_cli_falls_back_from_default_port(monkeypatch, tmp_path, single_port) -> None:
+    port_variable = "APP_PORT" if single_port == "1" else "ENTERPRISE_PORT"
+    for name in ("APP_PORT", "ENTERPRISE_PORT"):
+        monkeypatch.setenv(name, "")
+    monkeypatch.setenv("SINGLE_PORT", single_port)
+    monkeypatch.setenv("BACKEND_PORT", "8000")
     monkeypatch.delenv("FORCE_PORTS", raising=False)
-    monkeypatch.setenv("AUTO_RESTART", "0")
+    monkeypatch.setenv("DETACH", "0")
     monkeypatch.delenv("ULTRARAG_PORT_RANGE_START", raising=False)
     monkeypatch.delenv("ULTRARAG_PORT_RANGE_END", raising=False)
     supervisor = _load_script("dev_supervisor")
@@ -49,11 +53,26 @@ def test_dev_cli_reports_conflict_on_fixed_default_port(monkeypatch) -> None:
     monkeypatch.setattr(dev, "_load_supervisor", lambda: supervisor)
     monkeypatch.setattr(supervisor, "validate_prerequisites", lambda: None)
     monkeypatch.setattr(dev, "stop_services", lambda **_kwargs: None)
-    monkeypatch.setattr(dev, "_port_available", lambda _host, port: port != 9826)
-    monkeypatch.setattr(dev, "_listening_pids", lambda _port: [123])
+    monkeypatch.setattr(dev, "_build_frontend", lambda: None)
+    monkeypatch.setattr(dev, "_port_available", lambda _host, port: port not in {9527, 9528})
 
-    with pytest.raises(RuntimeError, match="Port 9826 is already in use"):
-        dev.command_up(detach_flag=True)
+    def reload_supervisor(_module):
+        updated = _load_script("dev_supervisor")
+        service = updated.build_services()[-1]
+        assert service.command[service.command.index("--port") + 1] == "9529"
+        assert service.health_url.startswith("http://127.0.0.1:9529/")
+        updated.main = lambda: 0
+        return updated
+
+    monkeypatch.setattr(dev.importlib, "reload", reload_supervisor)
+    assert getattr(supervisor, port_variable) == "9527"
+    assert dev.command_up(detach_flag=False) == 0
+    port_file = tmp_path / "app.port"
+    port_file.write_text("9529\n", encoding="utf-8")
+    monkeypatch.setattr(dev, "_app_port_file", lambda: port_file)
+    monkeypatch.setenv(port_variable, "9527")
+    dev._restore_runtime_port()
+    assert os.environ[port_variable] == "9529"
 
 
 def test_dev_cli_honors_packaged_app_port_range(monkeypatch) -> None:

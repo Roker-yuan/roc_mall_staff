@@ -316,6 +316,24 @@ describe('ShopSyncPage', () => {
     expect(within(actionCell).getByRole('button', { name: '下载快计师订单报表' })).toBeTruthy();
   });
 
+  it('names each report in an MCP batch and offers downloads for the successful subset', async () => {
+    const run = {
+      id: 'batch', connection_id: 'shop-1', start_date: '2026-12-04', end_date: '2026-12-04', status: 'failed',
+      report_kind: null, report_kinds: ['product_ranking', 'marketing_content'],
+      reports: [{ kind: 'product_ranking', row_count: 0, extension: '.xlsx' }],
+    };
+    mockShopGet((path) => Promise.resolve(
+      path.includes('/connections') ? [{ profile_id: 'shop-1', shop_name: '测试店', login_state: 'connected' }]
+        : path.includes('/runs/history') ? history([run]) : null,
+    ));
+    render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
+    const table = within(await screen.findByRole('table'));
+    expect(table.getByText('已归档 1/2 份')).toBeTruthy();
+    expect(table.getByText('内容报表')).toBeTruthy();
+    expect(table.getByRole('button', { name: '下载生意参谋商品排行' })).toBeTruthy();
+    expect(table.queryByRole('button', { name: '下载内容报表' })).toBeNull();
+  });
+
   it('submits the cost ratio mode as a separate report and displays its archived file', async () => {
     HTMLElement.prototype.scrollIntoView = vi.fn();
     const run = {

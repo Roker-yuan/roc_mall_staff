@@ -128,15 +128,21 @@ class ShopBinding(SQLModel, table=True):
 
 class ShopMcpConnector(SQLModel, table=True):
     __tablename__ = "shop_sync_mcp_connectors"
+    __table_args__ = (Index("ix_shop_mcp_tenant_created", "tenant_id", "created_at", "id"),)
 
     id: str = Field(default_factory=lambda: new_id("shopmcp"), primary_key=True)
     tenant_id: str = Field(index=True)
     label: str
+    client_app: str | None = None
     created_by: str
     allowed_shops: list[str] = Field(sa_column=Column(JSON, nullable=False))
     allow_collect: bool = False
+    collect_shop_ids: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     token_sha256: str = Field(index=True, unique=True, repr=False)
     created_at: datetime = Field(default_factory=utc_now)
+    last_used_at: datetime | None = None
+    paused_at: datetime | None = None
+    revoked_at: datetime | None = None
 
 
 class TmallShopSettings(SQLModel, table=True):
@@ -158,9 +164,17 @@ class ShopRun(SQLModel, table=True):
     start_date: date
     end_date: date
     report_kind: str | None = None
+    report_kinds: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    failed_report_kinds: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    current_report_kind: str | None = None
     status: str = Field(default=RunState.QUEUED, index=True)
     error: str | None = None
     created_at: datetime = Field(default_factory=utc_now, index=True)
+
+    def requested_reports(self) -> tuple[ReportKind, ...]:
+        if self.report_kinds:
+            return tuple(ReportKind(kind) for kind in self.report_kinds)
+        return (ReportKind(self.report_kind),) if self.report_kind else TRANSACTION_REPORTS
 
 
 class ShopReport(SQLModel, table=True):

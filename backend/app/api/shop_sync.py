@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, update
+from sqlalchemy import String, cast, func, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -56,6 +56,7 @@ class RunRequest(BaseModel):
     end_date: date
     connection_id: str | None = None
     report_kind: ReportKind | None = None
+    report_kinds: list[ReportKind] | None = Field(default=None, min_length=2, max_length=10)
 
 
 class ConnectionRead(BaseModel):
@@ -109,6 +110,9 @@ class RunRead(BaseModel):
     start_date: date
     end_date: date
     report_kind: ReportKind | None = None
+    report_kinds: list[ReportKind] | None = None
+    failed_report_kinds: list[ReportKind] | None = None
+    current_report_kind: ReportKind | None = None
     status: RunState
     created_at: datetime
     error: str | None
@@ -131,6 +135,9 @@ def _read_run(db: Session, row: ShopRun) -> RunRead:
         start_date=row.start_date,
         end_date=row.end_date,
         report_kind=row.report_kind,
+        report_kinds=row.report_kinds,
+        failed_report_kinds=row.failed_report_kinds,
+        current_report_kind=row.current_report_kind,
         status=row.status,
         created_at=row.created_at,
         error=row.error,
@@ -186,6 +193,13 @@ def _require_collection(platform: ShopPlatform, kind: ReportKind | None) -> None
         raise HTTPException(422, "请选择一份京东报表")
     if kind is not None and kind not in definition.report_kinds:
         raise HTTPException(422, "当前版本暂不支持该报表")
+
+
+def matching_run_report(kind: ReportKind):
+    matches = [ShopRun.report_kind == kind, cast(ShopRun.report_kinds, String).contains(f'"{kind.value}"', autoescape=True)]
+    if kind in TRANSACTION_REPORTS:
+        matches.append((ShopRun.platform == ShopPlatform.TMALL) & ShopRun.report_kind.is_(None) & ShopRun.report_kinds.is_(None))
+    return or_(*matches)
 
 
 @router.get("/platforms", response_model=list[PlatformDefinition])
@@ -387,9 +401,9 @@ def run_history(
     elif status == "completed":
         filters.append(ShopRun.status == RunState.SUCCEEDED)
     if report_kind == "transactions":
-        filters.append(or_(ShopRun.report_kind.is_(None), ShopRun.report_kind.in_(TRANSACTION_REPORTS)))
+        filters.append(or_(*(matching_run_report(kind) for kind in TRANSACTION_REPORTS)))
     elif report_kind:
-        filters.append(ShopRun.report_kind == report_kind)
+        filters.append(matching_run_report(report_kind))
 
     total = db.exec(select(func.count()).select_from(ShopRun).where(*scope, *filters)).one()
     rows = db.exec(history.where(*filters).order_by(*order).offset((page - 1) * page_size).limit(page_size)).all()
@@ -414,14 +428,21 @@ def start_run(
 def queue_run(
     db: Session, request: RunRequest, *, tenant_id: str, actor_id: str, platform: ShopPlatform,
 ) -> ShopRun:
-    _require_collection(platform, request.report_kind)
-    if platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO} and request.report_kind is None:
-        raise HTTPException(422, "请选择一份报表")
+    if request.report_kinds is not None:
+        if request.report_kind is not None or len(set(request.report_kinds)) != len(request.report_kinds):
+            raise HTTPException(422, "请选择互不重复的报表，并使用单份或多份报表参数")
+        kinds = request.report_kinds
+    else:
+        if platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO} and request.report_kind is None:
+            raise HTTPException(422, "请选择一份报表")
+        kinds = [request.report_kind]
+    for kind in kinds:
+        _require_collection(platform, kind)
     if request.end_date < request.start_date:
         raise HTTPException(422, "结束日期不能早于开始日期")
-    if request.report_kind == ReportKind.DOUYIN_PRODUCT_LIST and request.start_date != request.end_date:
+    if ReportKind.DOUYIN_PRODUCT_LIST in kinds and request.start_date != request.end_date:
         raise HTTPException(422, "罗盘商品列表请选择单个自然日")
-    if request.report_kind in JD_SHANGZHI_REPORTS:
+    if any(kind in JD_SHANGZHI_REPORTS for kind in kinds):
         yesterday = datetime.now(ZoneInfo("Asia/Shanghai")).date() - timedelta(days=1)
         if request.end_date != yesterday or (request.end_date - request.start_date).days not in (0, 6, 29):
             raise HTTPException(422, "商智商品成交明细请选择截至昨天的 1 天、7 天或 30 天")
@@ -439,6 +460,7 @@ def queue_run(
         start_date=request.start_date,
         end_date=request.end_date,
         report_kind=request.report_kind,
+        report_kinds=request.report_kinds,
         created_by=actor_id,
     )
     db.add(run)
@@ -455,8 +477,13 @@ def retry_run(
     platform: ShopPlatform = ShopPlatform.TMALL,
 ):
     run = _get_run(db, user.tenant_id, run_id, platform)
-    _require_collection(platform, run.report_kind)
-    row = _lock_connection(db, user.tenant_id, platform=platform, connection_id=run.connection_id)
+    return _read_run(db, requeue_run(db, run))
+
+
+def requeue_run(db: Session, run: ShopRun) -> ShopRun:
+    for kind in run.requested_reports():
+        _require_collection(run.platform, kind)
+    row = _lock_connection(db, run.tenant_id, platform=run.platform, connection_id=run.connection_id)
     db.refresh(run)
     if not row or row.login_state != LoginState.CONNECTED:
         raise HTTPException(409, "请先重新登录店铺")
@@ -465,14 +492,16 @@ def retry_run(
     if run.status not in {RunState.FAILED, RunState.WAITING_LOGIN}:
         raise HTTPException(409, "只有失败或等待登录的任务可以补跑")
     active = _active_run(db, row.profile_id)
-    if active and active.id != run_id:
+    if active and active.id != run.id:
         raise HTTPException(409, "该店铺已有一笔采集待处理")
     run.status = RunState.QUEUED
     run.error = None
+    run.current_report_kind = None
+    run.failed_report_kinds = None
     db.add(run)
     db.commit()
     db.refresh(run)
-    return _read_run(db, run)
+    return run
 
 
 @router.get("/runs/{run_id}/reports/{kind}")

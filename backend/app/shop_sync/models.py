@@ -126,6 +126,19 @@ class ShopBinding(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now, index=True)
 
 
+class ShopMcpConnector(SQLModel, table=True):
+    __tablename__ = "shop_sync_mcp_connectors"
+
+    id: str = Field(default_factory=lambda: new_id("shopmcp"), primary_key=True)
+    tenant_id: str = Field(index=True)
+    label: str
+    created_by: str
+    allowed_shops: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    allow_collect: bool = False
+    token_sha256: str = Field(index=True, unique=True, repr=False)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
 class TmallShopSettings(SQLModel, table=True):
     __tablename__ = "shop_sync_tmall_settings"
 

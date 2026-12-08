@@ -23,6 +23,7 @@ from app.api import (
     scheduled_tasks,
     sessions,
     shop_sync,
+    shop_mcp,
     skills,
     tools,
     traces,
@@ -104,6 +105,7 @@ app.include_router(tools.router)
 app.include_router(tools.mcp_router)
 app.include_router(sessions.router)
 app.include_router(shop_sync.router)
+app.include_router(shop_mcp.router)
 app.include_router(desktop_updates.router)
 app.include_router(traces.router)
 app.include_router(mock.router)

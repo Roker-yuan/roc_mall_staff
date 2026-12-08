@@ -110,6 +110,38 @@ StaffDeck 会恢复最小化的千牛窗口，从千牛应用中心自动打开�
 `STAFFDECK_TEST_ELECTRON` 为 Electron 可执行文件的绝对路径，可同时运行真实 Electron 的
 模拟店铺集成测试。测试不会登录或向真实天猫发送请求。
 
+### 让 WorkBuddy 等本机应用调用店铺采集
+
+用管理员账号打开「店铺采集 → MCP 接入」，为连接器勾选店铺。需要提交任务时勾选「允许发起采集」。创建后复制仅显示一次的令牌和本机 MCP 地址。撤销后，该令牌立即失效。
+
+支持本机 Streamable HTTP 的客户端可使用页面显示的地址，并设置请求头 `Authorization: Bearer <连接令牌>`。WorkBuddy 等本地客户端也可通过以下 STDIO 配置连接。将 Python、脚本和 MCP 地址换成当前机器的值，并在启动 MCP 子进程时注入 `STAFFDECK_MCP_TOKEN`。
+
+```json
+{
+  "mcpServers": {
+    "staffdeck": {
+      "type": "stdio",
+      "command": "C:/path/to/python.exe",
+      "args": ["C:/path/to/mcp_stdio.py", "--url", "http://127.0.0.1:18726/api/enterprise/shop-sync/mcp"],
+      "env": { "STAFFDECK_MCP_TOKEN": "${STAFFDECK_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+源码运行时，桥接脚本位于 `backend/app/shop_sync/mcp_stdio.py`。Windows 安装版提供 `runtime/python.exe` 和 `_internal/shop-sync-mcp/mcp_stdio.py`。macOS 安装版在应用的 `Contents/Resources` 内提供 `runtime/bin/python3` 和 `shop-sync-mcp/mcp_stdio.py`。以上地址中的端口以 StaffDeck 界面为准。
+
+WorkBuddy 桌面版从「专家·技能·连接器 → 连接器 → 自定义连接器 → 添加 MCP」编辑本机配置。如果 WorkBuddy 没有继承令牌环境变量，可以在当前用户自己的本机目录保存一个只包含令牌的文本文件，并在 `args` 末尾加上 `"--token-file", "令牌文件的绝对路径"`，省略 `env`。
+
+| 工具 | 操作 |
+| --- | --- |
+| `staffdeck_list_shops` | 查询已授权店铺及可采集报表。 |
+| `staffdeck_start_collection` | 传入店铺 ID、报表类型和北京时间日期，返回任务编号。同一店铺的报表依次提交。 |
+| `staffdeck_get_progress` | 传入任务编号，查询状态以及需要在 StaffDeck 完成的操作。 |
+| `staffdeck_get_result` | 传入任务编号查看结果，或传入店铺 ID 查看近期归档。原文件从 StaffDeck 采集记录下载。 |
+
+客户端可以先查抖店已有归档，再提交昨天的订单报表，按任务编号查状态。遇到登录验证、导出密码或需要手动导出的报表时，在 StaffDeck 继续操作。
+
 ## General Skill Code Runtime
 
 通用技能生成的 Python/Bash runner 不直接依赖系统 Python。运行时按以下顺序选择环境：

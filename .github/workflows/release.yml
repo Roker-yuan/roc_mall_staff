@@ -135,7 +135,10 @@ jobs:
           STAFFDECK_TEST_ELECTRON: ${{ github.workspace }}/packaging/out/StaffDeck.app/Contents/Helpers/Electron.app/Contents/MacOS/Electron
           STAFFDECK_TEST_EMBEDDED_ELECTRON: "1"
         run: |
+          resources="$GITHUB_WORKSPACE/packaging/out/StaffDeck.app/Contents/Resources"
+          "$resources/runtime/bin/python3" "$resources/shop-sync-mcp/mcp_stdio.py" --help
           .venv/bin/python -m pip install pytest
+          .venv/bin/python -m pytest tests/test_shop_mcp.py -q
           .venv/bin/python -m pytest tests/test_shop_sync.py -k 'macos_douyin_reports or macos_quick_accountant or macos_export_password or jd_native_binding or native_qr_binding or native_electron_download_and_resume or native_marketing_downloads or native_pinduoduo_binding' -q
 
       - name: Build Linux package
@@ -148,6 +151,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          & 'packaging/out/staffdeck/runtime/python.exe' 'packaging/out/staffdeck/_internal/shop-sync-mcp/mcp_stdio.py' --help
+          if ($LASTEXITCODE -ne 0) { throw "Bundled MCP bridge failed to launch" }
           $dataDir = Join-Path $env:RUNNER_TEMP "staffdeck-smoke"
           New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
           $env:ULTRARAG_PORT = "5178"
@@ -177,6 +182,8 @@ jobs:
               if (-not $_.Exception.Response) { throw }
               if ($_.Exception.Response.StatusCode.value__ -ge 500) { throw "agents 5xx" }
             }
+            $mcp = Invoke-WebRequest 'http://127.0.0.1:5178/api/enterprise/shop-sync/mcp' -Method Post -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' -SkipHttpErrorCheck
+            if ($mcp.StatusCode -ne 401) { throw "Unexpected MCP auth response: $($mcp.StatusCode)" }
             Write-Host "windows smoke ok"
           } catch {
             $log = Join-Path $dataDir "logs/staffdeck.log"
@@ -212,4 +219,5 @@ jobs:
           files: artifacts/**/StaffDeck-*
           fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-beta.') }}
-          body: ${{ contains(github.ref_name, '-beta.') && 'StaffDeck 内测版，提供 Windows x64、macOS Apple Silicon 和 macOS Intel 安装包。新增京麦订单明细、商智商品成交明细（SKU / SPU）和拼多多店铺绑定。拼多多报表在商家后台手动导出，由 StaffDeck 归档。未配置平台签名证书时，Windows 安装包未签名，macOS 安装包使用临时签名。' || '' }}
+          generate_release_notes: true
+          body: ${{ contains(github.ref_name, '-beta.') && 'StaffDeck 内测版，提供 Windows x64、macOS Apple Silicon 和 macOS Intel 安装包。未配置平台签名证书时，Windows 安装包未签名，macOS 安装包使用临时签名。' || '' }}

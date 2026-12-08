@@ -31,6 +31,7 @@ if sys.platform == "win32" and ICO.exists():
 
 datas = [
     (str(release_metadata), "."),
+    (str(BACKEND / "app" / "shop_sync" / "mcp_stdio.py"), "shop-sync-mcp"),
     (str(DIST), "frontend-enterprise/dist"),
     (str(ASSETS / "staffdeck.png"), "packaging/assets"),
     (str(BACKEND / "app" / "llm" / "prompts"), "app/llm/prompts"),

@@ -13,6 +13,7 @@ import { ShopBindingState, ShopLoginState, ShopPlatform, ShopReportKind, ShopRun
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
 import type { BadgeTone } from './scheduled-tasks/shared';
 import TmallShopSettings from './TmallShopSettings';
+import ShopMcpSettings from './ShopMcpSettings';
 import ShopPlatformPreview, { type ReportGroup } from './ShopPlatformPreview';
 import ShopSyncHistory from './ShopSyncHistory';
 import {
@@ -135,6 +136,9 @@ export default function ShopSyncPage({ onLogout }: { onLogout: () => void }) {
     <div className="min-w-0">
       <AppHeader title="店铺采集" onLogout={onLogout} />
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-8 sm:py-6">
+        {catalog && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname) && <div className="mb-3 flex justify-end">
+          <ShopMcpSettings platforms={platforms.filter(({ id }) => catalog.some((item) => item.id === id && item.binding_enabled))} />
+        </div>}
         <Tabs value={platform} onValueChange={setPlatform} activationMode="manual" className="gap-4 sm:gap-5">
           <TabsList aria-label="采集平台"
             className="grid h-auto! w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 sm:grid-cols-4">

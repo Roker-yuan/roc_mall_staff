@@ -407,6 +407,13 @@ def start_run(
     db: ShopDatabase,
     platform: ShopPlatform = ShopPlatform.TMALL,
 ):
+    run = queue_run(db, request, tenant_id=user.tenant_id, actor_id=user.id, platform=platform)
+    return _read_run(db, run)
+
+
+def queue_run(
+    db: Session, request: RunRequest, *, tenant_id: str, actor_id: str, platform: ShopPlatform,
+) -> ShopRun:
     _require_collection(platform, request.report_kind)
     if platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO} and request.report_kind is None:
         raise HTTPException(422, "请选择一份报表")
@@ -418,7 +425,7 @@ def start_run(
         yesterday = datetime.now(ZoneInfo("Asia/Shanghai")).date() - timedelta(days=1)
         if request.end_date != yesterday or (request.end_date - request.start_date).days not in (0, 6, 29):
             raise HTTPException(422, "商智商品成交明细请选择截至昨天的 1 天、7 天或 30 天")
-    row = _lock_connection(db, user.tenant_id, platform=platform, connection_id=request.connection_id)
+    row = _lock_connection(db, tenant_id, platform=platform, connection_id=request.connection_id)
     if not row or row.login_state != LoginState.CONNECTED:
         raise HTTPException(409, "请先绑定店铺并完成登录")
     if row.open_requested:
@@ -426,18 +433,18 @@ def start_run(
     if _active_run(db, row.profile_id):
         raise HTTPException(409, "该店铺已有一笔采集待处理")
     run = ShopRun(
-        tenant_id=user.tenant_id,
+        tenant_id=tenant_id,
         platform=platform,
         connection_id=row.profile_id,
         start_date=request.start_date,
         end_date=request.end_date,
         report_kind=request.report_kind,
-        created_by=user.id,
+        created_by=actor_id,
     )
     db.add(run)
     db.commit()
     db.refresh(run)
-    return _read_run(db, run)
+    return run
 
 
 @router.post("/runs/{run_id}/retry", response_model=RunRead, status_code=202)

@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Download, FolderOpen } from 'lucide-react';
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui';
 import { ShopPlatform, ShopRunState } from '@/enums/shopSync';
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
+import ManualQuickAccountantImport from './ManualQuickAccountantImport';
 import {
   HISTORY_PAGE_SIZE, periodText, reportName, requestedReports, runBadge, shanghaiTime, transactionReports,
   type HistoryStatus, type ReportSelection, type RunHistory, type ShopReport, type ShopRun,
@@ -30,10 +31,11 @@ type Props = {
   onRetry: (run: ShopRun) => void;
   onLogin: () => void;
   canLogin: boolean;
+  onImported?: () => void;
 };
 
 export default function ShopSyncHistory({ history, platform, reports, loading, hasShop, status, report, page, locked,
-  pageSize = HISTORY_PAGE_SIZE, canRetry, onStatusChange, onReportChange, onPageChange, onDownload, onRetry, onLogin, canLogin }: Props) {
+  pageSize = HISTORY_PAGE_SIZE, canRetry, onStatusChange, onReportChange, onPageChange, onDownload, onRetry, onLogin, canLogin, onImported }: Props) {
   const pages = Math.max(1, Math.ceil(history.total / pageSize));
 
   return (
@@ -103,6 +105,7 @@ export default function ShopSyncHistory({ history, platform, reports, loading, h
                         </Button>
                       ))}
                       {run.status === ShopRunState.Failed && <Button size="sm" variant="outline" disabled={!canRetry} onClick={() => onRetry(run)}>补跑</Button>}
+                      {run.status === ShopRunState.Failed && platform === ShopPlatform.Tmall && requestedReports(run).length === 1 && requestedReports(run)[0] === 'quick_accountant_orders' && <ManualQuickAccountantImport run={run} disabled={locked} onImported={() => onImported?.()} />}
                       {run.status === ShopRunState.WaitingLogin && <Button size="sm" variant="outline" disabled={!canLogin} onClick={onLogin}>重新登录</Button>}
                     </div></td>
                   </tr>

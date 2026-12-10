@@ -573,6 +573,66 @@ def save_report_to_device(
     except StorageError as exc:
         raise HTTPException(422, str(exc)) from exc
 
+@router.post("/runs/{run_id}/manual-quick-accountant")
+async def manual_quick_accountant(
+    run_id: str, request: Request, user: AdminUser, db: ShopDatabase,
+    filename: str = Query(max_length=255), confirmed: bool = False,
+):
+    """Explicit, user-confirmed fallback; never presented as an automatic export."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from zipfile import ZipFile, BadZipFile
+    from app.shop_sync.reports import import_report, MAX_REPORT_BYTES, ReportError
+    from app.shop_sync.storage import _lock
+
+    run = _get_run(db, user.tenant_id, run_id, ShopPlatform.TMALL)
+    if not confirmed or run.requested_reports() != (ReportKind.QUICK_ACCOUNTANT_ORDERS,):
+        raise HTTPException(422, "请确认文件属于本任务店铺及付款日期，仅支持快计师订单 Excel")
+    if run.status != RunState.FAILED:
+        raise HTTPException(409, "仅支持为失败任务导入报表，请等待任务结束")
+    if db.get(ShopReport, (run_id, ReportKind.QUICK_ACCOUNTANT_ORDERS)):
+        raise HTTPException(409, "本任务已有归档报表，请从操作列下载，不能覆盖")
+    if Path(filename).suffix.lower() != ".xlsx":
+        raise HTTPException(422, "请选择快计师导出的原始 XLSX 文件")
+    with TemporaryDirectory(prefix="staffdeck-manual-") as temporary:
+        staged = Path(temporary) / "report.xlsx"
+        size = 0
+        with staged.open("wb") as out:
+            async for block in request.stream():
+                size += len(block)
+                if size > MAX_REPORT_BYTES:
+                    raise HTTPException(413, "报表超过 25 MB，请缩小日期范围")
+                out.write(block)
+        try:
+            with ZipFile(staged) as workbook:
+                if ("xl/workbook.xml" not in workbook.namelist()
+                    or len(workbook.infolist()) > 10000
+                    or sum(item.file_size for item in workbook.infolist()) > 100 * 1024 * 1024
+                    or workbook.testzip() is not None):
+                    raise ValueError()
+        except (BadZipFile, ValueError, RuntimeError, NotImplementedError):
+            raise HTTPException(422, "文件不是完整的 Excel 报表，请重新从快计师导出") from None
+        with _lock:
+            changed = db.execute(update(ShopRun).where(
+                ShopRun.id == run_id, ShopRun.status == RunState.FAILED,
+            ).values(status=RunState.SUCCEEDED))
+            if changed.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, "任务状态已变化，请刷新后再操作")
+            db.refresh(run)
+            run.error = "手动导入归档：店铺及付款日期由用户确认，未执行自动导出"
+            run.failed_report_kinds = None
+            run.current_report_kind = None
+            db.add(run)
+            try:
+                import_report(db, user_data_dir() / "shop-sync", run,
+                              ReportKind.QUICK_ACCOUNTANT_ORDERS, staged, {})
+            except (ReportError, StorageError, OSError):
+                db.rollback()
+                raise HTTPException(422, "归档失败，请检查报表和存储目录后重试") from None
+    return {"status": "succeeded", "source": "manual"}
+
+
 class LoginSettingsRead(BaseModel):
     username: str
     password_configured: bool

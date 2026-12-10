@@ -266,6 +266,13 @@ class MacAX:
     def app_node(self, application):
         return AXNode(self, self.ax.AXUIElementCreateApplication(application.processIdentifier()))
 
+    def prepare_content(self, application):
+        # Chromium/Qt clients can keep their web accessibility tree disabled until
+        # an assistive client explicitly requests it. Unsupported attributes are optional.
+        root = self.app_node(application)
+        for attribute in ("AXManualAccessibility", "AXEnhancedUserInterface"):
+            self.ax.AXUIElementSetAttributeValue(root.ref, attribute, True)
+
     def windows(self, application):
         return [AXNode(self, ref) for ref in self.app_node(application).get("AXWindows", [])]
 

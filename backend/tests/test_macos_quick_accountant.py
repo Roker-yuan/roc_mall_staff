@@ -258,6 +258,29 @@ def test_ax_tree_cycles_and_dom_identifier():
     assert root.find(identifier="user-info-dropdown").ref == "field"
 
 
+def test_untitled_web_area_is_identified_by_its_owned_account_and_navigation(tmp_path):
+    task = collector(tmp_path)
+    driver = fake_ax({
+        "window": {"AXRole": "AXWindow", "AXChildren": ["document"]},
+        "document": {"AXRole": "AXWebArea", "AXChildren": ["account", "trades"]},
+        "account": {"AXRole": "AXButton", "AXDOMIdentifier": "user-info-dropdown", "AXTitle": "测试店"},
+        "trades": {"AXRole": "AXLink", "AXTitle": "交易管理"},
+    })
+    task.window = node(driver, "window")
+    assert task._document().ref == "document"
+    task._check_shop(task._document())
+
+
+def test_optional_web_accessibility_is_enabled_without_system_permission_changes():
+    driver = MacAX.__new__(MacAX)
+    driver.ax = SimpleNamespace(AXUIElementSetAttributeValue=Mock(return_value=-25205))
+    driver.app_node = Mock(return_value=SimpleNamespace(ref="qianniu"))
+    driver.prepare_content("application")
+    assert [call.args[1] for call in driver.ax.AXUIElementSetAttributeValue.call_args_list] == [
+        "AXManualAccessibility", "AXEnhancedUserInterface",
+    ]
+
+
 def test_duplicate_controls_rejected_before_input():
     driver = fake_ax(
         {

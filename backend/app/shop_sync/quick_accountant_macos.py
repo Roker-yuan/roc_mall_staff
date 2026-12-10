@@ -151,13 +151,20 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
         matches = [
             node
             for node in self.window.walk()
-            if node.role == "AXWebArea" and "快计师" in node.name
+            if node.role == "AXWebArea" and (
+                "快计师" in node.name
+                or (node.find(identifier="user-info-dropdown") is not None
+                    and self._button(node, "交易管理") is not None)
+            )
         ]
         if len(matches) > 1:
             raise QuickAccountantError("千牛打开了多个快计师页面，请保留一个后补跑")
         return matches[0] if matches else None
 
     def _open_quick_accountant(self):
+        prepare = getattr(getattr(self, "driver", None), "prepare_content", None)
+        if prepare:
+            prepare(self.application)
         try:
             return self._navigate_quick_accountant()
         except QuickAccountantError:
@@ -235,7 +242,7 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
         return self._wait(
             self._document,
             20,
-            "千牛未暴露快计师页面控件，请打开快计师订单管理后补跑；不会改用网页端采集",
+            "千牛未提供可读取的快计师页面控件。可手动按本任务付款日期导出 Excel，再使用采集记录中的「导入报表」归档",
         )
 
     def _check_shop(self, document):

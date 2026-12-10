@@ -192,3 +192,37 @@ def test_new_report_import_uses_selected_directory(service, tmp_path):
         assert actual.is_relative_to(selected)
         assert actual.read_bytes() == staged.read_bytes()
     assert not (root / "reports" / "import").exists()
+
+
+def test_manual_quick_accountant_archive_and_download(service):
+    import io
+    from zipfile import ZipFile
+    client, engine, user, _root = service
+    run = ShopRun(id="manual", tenant_id="tenant", connection_id="shop", created_by="admin",
+                  start_date=date(2026, 12, 10), end_date=date(2026, 12, 10),
+                  report_kind=ReportKind.QUICK_ACCOUNTANT_ORDERS, status=RunState.FAILED)
+    with Session(engine) as db:
+        db.add(run)
+        db.commit()
+    path = "/api/enterprise/shop-sync/runs/manual/manual-quick-accountant"
+    params = {"filename": "report.xlsx", "confirmed": "true", "tenant_id": "tenant"}
+    assert client.post(path, params={"filename": "report.xlsx", "tenant_id": "tenant"}, content=b"bad").status_code == 422
+    assert client.post(path, params=params, content=b"bad").status_code == 422
+    with Session(engine) as db:
+        assert db.get(ShopRun, "manual").status == RunState.FAILED
+    payload = io.BytesIO()
+    with ZipFile(payload, "w") as archive:
+        archive.writestr("xl/workbook.xml", "<workbook />")
+    user.tenant_id = "other"
+    params["tenant_id"] = "other"
+    assert client.post(path, params=params, content=payload.getvalue()).status_code == 404
+    user.tenant_id = "tenant"
+    params["tenant_id"] = "tenant"
+    response = client.post(path, params=params, content=payload.getvalue())
+    assert response.status_code == 200, response.text
+    with Session(engine) as db:
+        saved = db.get(ShopRun, "manual")
+        assert saved.status == RunState.SUCCEEDED and "手动导入" in saved.error
+    downloaded = client.get("/api/enterprise/shop-sync/runs/manual/reports/quick_accountant_orders?tenant_id=tenant")
+    assert downloaded.status_code == 200 and downloaded.content == payload.getvalue()
+    assert client.post(path, params=params, content=payload.getvalue()).status_code == 409

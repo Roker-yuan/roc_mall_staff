@@ -70,6 +70,13 @@ function authHeader(): Record<string, string> {
 }
 
 export const api = {
+  uploadFile: async (path: string, file: File) => {
+    const response = await fetch(`${API_BASE}${path}`, {
+      method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/octet-stream' }, body: file,
+    });
+    if (!response.ok) throw new ApiError(response.status, await response.text(), response.statusText);
+    return response.json();
+  },
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }),

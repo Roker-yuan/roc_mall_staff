@@ -585,6 +585,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
         onPageChange={setPage}
         onDownload={(run, report) => void download(run, report)}
         onRetry={(run) => void retry(run)}
+        onImported={() => refresh(previous => previous + 1)}
         onLogin={() => void openLogin()}
       /> : <p className="px-1 text-sm text-muted-foreground">当前平台尚未开放报表采集。</p>}
     </div>

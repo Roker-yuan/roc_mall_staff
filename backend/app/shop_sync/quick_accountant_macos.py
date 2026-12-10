@@ -198,6 +198,8 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
                     entry = self.window.navigation((label,))
                     if entry:
                         visited.add(label)
+                        if label != "服务":
+                            visited.update(entries)  # Wait for the app panel; never navigate back.
                         break
             if not entry:
                 raise QuickAccountantError(

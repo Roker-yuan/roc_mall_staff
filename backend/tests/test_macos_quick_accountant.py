@@ -162,6 +162,38 @@ def test_native_app_opens_through_service_and_my_apps_without_windows_search(tmp
     driver.type_text.assert_not_called()
 
 
+def test_app_panel_load_wait_does_not_navigate_back_to_visible_service(tmp_path, monkeypatch):
+    task = collector(tmp_path)
+    nodes = {
+        "window": {"AXRole": "AXWindow", "AXChildren": ["apps", "service"]},
+        "apps": {"AXRole": "AXButton", "AXTitle": "我的应用"},
+        "service": {"AXRole": "AXButton", "AXTitle": "服务"},
+        "card": {"AXRole": "AXButton", "AXTitle": "快计师"},
+        "page": {"AXRole": "AXWebArea", "AXTitle": "快计师"},
+    }
+    driver = fake_ax(nodes)
+    actions = []
+
+    def press(ref, _):
+        actions.append(ref)
+        nodes["window"]["AXChildren"] = ["service"] if ref == "apps" else ["page"]
+        return 0
+
+    def wait(find, seconds, message=""):
+        if actions == ["apps"]:
+            assert not find(), "Visible service entry must not end the wait for installed apps"
+            nodes["window"]["AXChildren"].append("card")
+        result = find()
+        assert result
+        return result
+
+    driver.ax.AXUIElementPerformAction.side_effect = press
+    task.window = node(driver, "window")
+    monkeypatch.setattr(task, "_wait", wait)
+    assert task._open_quick_accountant().ref == "page"
+    assert actions == ["apps", "card"]
+
+
 @pytest.mark.parametrize(
     "position,focused", [((100, 200), True), ((1300, 200), True), ((100, 200), False)]
 )

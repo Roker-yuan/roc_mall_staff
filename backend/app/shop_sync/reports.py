@@ -14,6 +14,7 @@ from sqlmodel import Session, select
 
 from app.db.models import utc_now
 from app.shop_sync.models import ReportKind, ShopPlatform, ShopRecord, ShopReport, ShopRun
+from app.shop_sync.storage import archive_file, copy_archive, storage_write
 
 MAX_REPORT_BYTES = 25 * 1024 * 1024
 SPREADSHEET_EXTENSIONS = {".csv", ".xlsx", ".xls"}
@@ -176,7 +177,7 @@ def parse_report(
 
 
 def artifact_path(root: Path, run_id: str, report: ShopReport) -> Path:
-    return root / "reports" / run_id / f"{report.kind}-{report.sha256}{report.extension}"
+    return archive_file(root, run_id, f"{report.kind}-{report.sha256}{report.extension}")
 
 
 def _check_original_report(path: Path, platform_name: str) -> None:
@@ -206,6 +207,7 @@ def _check_original_report(path: Path, platform_name: str) -> None:
     raise ReportError(f"请下载{platform_name}生成的 CSV、Excel 或包含报表的 ZIP 文件")
 
 
+@storage_write
 def import_report(
     db: Session,
     root: Path,
@@ -245,9 +247,8 @@ def import_report(
         extension=staged.suffix.lower(),
         row_count=len(records),
     )
-    path = artifact_path(root, run.id, report)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staged.replace(path)
+    path = archive_file(root, run.id, f"{kind}-{digest}{report.extension}", existing=False)
+    copy_archive(staged, path)
     # Limit the query batch to stay under SQLite's bind parameter limits.
     ids = list(records)
     for offset in range(0, len(ids), 500):

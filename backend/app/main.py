@@ -12,6 +12,7 @@ from app.api import (
     channels,
     chat,
     desktop_updates,
+    desktop_storage,
     feedback,
     general_skills,
     knowledge,
@@ -111,5 +112,6 @@ app.include_router(sessions.router)
 app.include_router(shop_sync.router)
 app.include_router(shop_mcp.router)
 app.include_router(desktop_updates.router)
+app.include_router(desktop_storage.router)
 app.include_router(traces.router)
 app.include_router(mock.router)

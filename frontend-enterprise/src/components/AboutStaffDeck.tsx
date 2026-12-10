@@ -11,6 +11,7 @@ import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { notify } from '@/components/ui/app-toast';
 import { cn } from '@/lib/utils';
+import { OPEN_ABOUT_EVENT, useUpdatePreferences } from '@/hooks/use-update-preferences';
 
 type ProductInfo = {
   version: string | null;
@@ -20,7 +21,6 @@ type ProductInfo = {
   message: string | null;
 };
 
-type UpdatePreferences = { auto_download: boolean; can_configure: boolean };
 
 type UpdateDownload = {
   status: 'downloading' | 'ready' | 'failed';
@@ -52,33 +52,7 @@ export default function AboutStaffDeck({ markOnly, wordmarkClassName }: Pick<Bra
   const [error, setError] = useState('');
   const [opened, setOpened] = useState(false);
   const checkInProgress = useRef(false);
-  const [preferences, setPreferences] = useState<UpdatePreferences | null>(null);
-  const [savingPreference, setSavingPreference] = useState(false);
-  const [preferenceError, setPreferenceError] = useState('');
-
-  const loadPreferences = useCallback(async () => {
-    try {
-      setPreferences(await api.get<UpdatePreferences>(UPDATES + '/preferences'));
-      setPreferenceError('');
-    } catch {
-      setPreferenceError('无法读取自动更新设置，请稍后重试。');
-    }
-  }, []);
-
-  useEffect(() => { void loadPreferences(); }, [loadPreferences]);
-
-  async function toggleAutoDownload(enabled: boolean) {
-    if (savingPreference) return;
-    setSavingPreference(true);
-    setPreferenceError('');
-    try {
-      setPreferences(await api.put<UpdatePreferences>(UPDATES + '/preferences', { auto_download: enabled }));
-    } catch (err) {
-      setPreferenceError(actionError(err, '设置保存失败，请重试。'));
-    } finally {
-      setSavingPreference(false);
-    }
-  }
+  const { preferences, savingPreference, preferenceError, loadPreferences, toggleAutoDownload } = useUpdatePreferences();
 
   const check = useCallback(async () => {
     if (checkInProgress.current) return;
@@ -96,6 +70,12 @@ export default function AboutStaffDeck({ markOnly, wordmarkClassName }: Pick<Bra
       setChecking(false);
     }
   }, []);
+
+  useEffect(() => {
+    const show = () => { setOpen(true); void check(); void loadPreferences(); };
+    window.addEventListener(OPEN_ABOUT_EVENT, show);
+    return () => window.removeEventListener(OPEN_ABOUT_EVENT, show);
+  }, [check, loadPreferences]);
 
   useEffect(() => {
     if (!preferences?.auto_download || !preferences.can_configure) return;

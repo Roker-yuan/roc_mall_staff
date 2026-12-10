@@ -40,6 +40,52 @@ function mockShopGet(other: (path: string) => Promise<unknown>, catalog = deskto
 }
 
 describe('ShopSyncPage', () => {
+  it('saves a local archive download through the configured storage instead of the browser', async () => {
+    const shop = { profile_id: 'local-shop', shop_name: '存储测试店', login_state: 'connected' };
+    const run = { id: 'stored-run', connection_id: shop.profile_id, start_date: '2026-12-05', end_date: '2026-12-05',
+      status: 'succeeded', report_kind: 'quick_accountant_orders', reports: [{ kind: 'quick_accountant_orders', row_count: 0, extension: '.xlsx' }] };
+    mockShopGet(path => Promise.resolve(path === '/api/desktop-storage' ? { can_save_locally: true }
+      : path.includes('/connections') ? [shop] : path.includes('/runs/history') ? history([run]) : null));
+    vi.mocked(api.post).mockResolvedValue({ path: 'D:\\StaffDeck\\downloads\\report.xlsx' });
+    render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
+    await userEvent.click(await screen.findByRole('button', { name: '下载快计师订单报表' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/enterprise/shop-sync/runs/stored-run/reports/quick_accountant_orders/save?tenant_id=tenant'));
+    expect(api.blob).not.toHaveBeenCalled();
+  });
+
+  it('applies saved collection dates and history page size to the shop screen', async () => {
+    const key = 'staffdeck-workspace-preferences:["",""]';
+    localStorage.setItem(key, JSON.stringify({ collectionDays: 7, historyPageSize: 20 }));
+    try {
+      mockShopGet(path => Promise.resolve(path.includes('/connections')
+        ? [{ profile_id: 'preferences-shop', shop_name: '偏好测试店', login_state: 'connected' }]
+        : path.includes('/runs/history') ? history([], null, 21) : null));
+      render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
+      await screen.findByText('偏好测试店');
+      const tmall = within(screen.getByRole('tabpanel', { name: '天猫' }));
+      expect((tmall.getByLabelText('开始日期') as HTMLInputElement).value).toBe(shanghaiDay(7));
+      expect((tmall.getByLabelText('结束日期') as HTMLInputElement).value).toBe(shanghaiDay(1));
+      await tmall.findByText('第 1 / 2 页');
+      expect(vi.mocked(api.get).mock.calls.some(([path]) => path.includes('page_size=20'))).toBe(true);
+    } finally { localStorage.removeItem(key); }
+  });
+
+  it.each([['required', false], ['unbound', true]])('uses the native client for quick-accountant with browser state %s', async (login_state, disabled) => {
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    mockShopGet(path => Promise.resolve(path.includes('/connections')
+      ? [{ profile_id: 'shop-native', shop_name: '原生店铺', login_state }]
+      : path.includes('/runs/history') ? history() : null));
+    render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
+    await screen.findByText('原生店铺');
+    const user = userEvent.setup();
+    const selector = screen.getByRole('combobox', { name: '报表类型' });
+    selector.focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('option', { name: '快计师订单报表' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: '采集所选报表' }) as HTMLButtonElement).disabled).toBe(disabled));
+    if (!disabled) expect(screen.getByText(/通过本机千牛客户端按付款时间采集/)).toBeTruthy();
+  });
+
   it('binds JD and Pinduoduo independently while preserving the Tmall date selection', async () => {
     const shop = { profile_id: 'tmall-store', shop_name: '天猫测试店', login_state: 'connected' };
     mockShopGet((path) => Promise.resolve(
@@ -215,15 +261,15 @@ describe('ShopSyncPage', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: '设置' }));
     const settings = await screen.findByRole('dialog', { name: '店铺设置' });
-    await user.click(within(settings).getByRole('button', { name: '配置导出密码' }));
-    const dialog = await screen.findByRole('dialog', { name: '天猫店铺设置' });
+    await user.click(within(settings).getByRole('tab', { name: '报表导出' }));
+    const dialog = settings;
     const password = within(dialog).getByLabelText('快计师导出密码') as HTMLInputElement;
     await waitFor(() => expect(password.disabled).toBe(false));
     await user.type(password, 'Fixture123');
-    await user.click(within(dialog).getByRole('button', { name: '保存' }));
+    await user.click(within(dialog).getByRole('button', { name: '保存导出设置' }));
     expect(api.put).toHaveBeenLastCalledWith(path, { quick_accountant_export_password: 'Fixture123' });
     expect(password.value).toBe('');
-    await user.click(await within(dialog).findByRole('button', { name: '清除密码' }));
+    await user.click(await within(dialog).findByRole('button', { name: '清除导出密码' }));
     expect(api.put).toHaveBeenLastCalledWith(path, { quick_accountant_export_password: null });
     await within(dialog).findByText('已清除，快计师采集会恢复手动验证。');
   });

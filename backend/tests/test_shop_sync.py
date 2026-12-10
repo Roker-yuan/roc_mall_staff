@@ -1025,12 +1025,9 @@ def test_macos_douyin_reports_from_saved_session(service, native_browser):
     assert confirmations.read_text().splitlines() == ["confirmed"]
 
 
-@pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")
-def test_macos_quick_accountant_uses_the_bound_shop_and_archives_workbook(service, native_browser, monkeypatch):
+def test_macos_quick_accountant_uses_native_client_and_archives_workbook(service, monkeypatch):
     from types import SimpleNamespace
-
     from cryptography.fernet import Fernet
-
     from app.shop_sync import protected_settings, worker as worker_module
 
     client, engine, root = service
@@ -1039,21 +1036,31 @@ def test_macos_quick_accountant_uses_the_bound_shop_and_archives_workbook(servic
     monkeypatch.setattr(protected_settings, "sys", mac)
     cipher = Fernet(Fernet.generate_key())
     monkeypatch.setattr(protected_settings, "_mac_cipher", lambda shop, *, create: cipher)
-
-    project = Path(__file__).parents[2] / "shop-sync-electron"
-    config = root.parent / "quick-accountant-fixture.json"
-    config.write_text(json.dumps({"homeUrl": "https://staffdeck-test.taobao.com/home",
-                                  "shopMarker": "#shop", "identityAttribute": "data-id"}), encoding="utf-8")
-    browser = native_browser(project / "test-fixture-quick-accountant.cjs", config)
-    worker = ShopWorker(root, browser, {})
-    assert request(client, "POST", "connection/login", json={"shop_name": "Fixture Shop"}).status_code == 202
+    native_calls = []
+    wrong_shop = False
+    def browser(command):
+        assert command["operation"] == "login", "Mac exports must never use the embedded browser"
+        return {"identity": "bound-shop"}
+    def native(command, waiting, password):
+        native_calls.append(command)
+        assert command["shopName"] == "Fixture Shop" and password == "Fixture123"
+        assert not any("password" in key.lower() for key in command)
+        if wrong_shop:
+            raise QuickAccountantError("快计师当前店铺与已绑定店铺不一致")
+        path = Path(command["destination"]) / "report.xlsx"
+        with ZipFile(path, "w") as archive:
+            archive.writestr("xl/workbook.xml", "<workbook />")
+        return {"identity": command["identity"], "filename": "report.xlsx"}
+    worker = ShopWorker(root, browser, {}, quick_accountant=native)
+    request(client, "POST", "connection/login", json={"shop_name": "Fixture Shop"})
     cycle(worker, engine)
     shop = request(client, "GET", "connection").json()
-    profile = root / "profiles" / shop["profile_id"]
-    browser.close_profile(profile)
-    workbook = profile.parent / "quick-orders.xlsx"
-    with ZipFile(workbook, "w") as payload:
-        payload.writestr("xl/workbook.xml", "<workbook />")
+    # Native-client credentials are independent from the embedded browser cookie.
+    with Session(engine) as db:
+        saved = db.get(ShopConnection, shop["profile_id"])
+        saved.login_state = LoginState.REQUIRED
+        db.add(saved)
+        db.commit()
     settings = request(client, "PUT", f"connections/{shop['profile_id']}/tmall-settings",
                        json={"quick_accountant_export_password": "Fixture123"})
     assert settings.json() == {"quick_accountant_export_password_configured": True}
@@ -1067,15 +1074,15 @@ def test_macos_quick_accountant_uses_the_bound_shop_and_archives_workbook(servic
     assert run["status"] == RunState.SUCCEEDED, run["error"]
     assert run["reports"] == [{"kind": kind, "row_count": 0, "extension": ".xlsx"}]
     downloaded = request(client, "GET", f"runs/{run_id}/reports/{kind}")
-    assert downloaded.status_code == 200 and downloaded.content == workbook.read_bytes()
-
-    (profile / "fixture-quick-different-shop").touch()
+    assert downloaded.status_code == 200
+    assert downloaded.content == next((root / "reports" / run_id).glob("*.xlsx")).read_bytes()
+    wrong_shop = True
     different = request(client, "POST", "runs", json=payload)
-    assert different.status_code == 202
     cycle(worker, engine)
     rejected = next(row for row in request(client, "GET", "runs").json() if row["id"] == different.json()["id"])
     assert rejected["status"] == RunState.FAILED
     assert rejected["reports"] == [] and "与已绑定店铺不一致" in rejected["error"]
+    assert len(native_calls) == 2
 
 
 def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypatch):

@@ -207,3 +207,13 @@ class ShopLoginSettings(SQLModel, table=True):
     reset_session: bool = False
     username: str = ""
     password_encrypted: str = Field(default="", repr=False)
+
+
+def native_export_allowed(shop: ShopConnection | None, report_kinds) -> bool:
+    """A bound native-client export need not refresh the embedded browser login."""
+    return bool(
+        shop and shop.identity and shop.platform == ShopPlatform.TMALL
+        and shop.login_state in (LoginState.CONNECTED, LoginState.REQUIRED)
+        and report_kinds
+        and all(kind == ReportKind.QUICK_ACCOUNTANT_ORDERS for kind in report_kinds)
+    )

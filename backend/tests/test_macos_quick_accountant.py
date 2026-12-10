@@ -1,0 +1,441 @@
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+from zipfile import ZipFile
+
+import pytest
+
+from app.shop_sync.macos_accessibility import AXNode, MacAX, shop_in_window
+from app.shop_sync.quick_accountant import QuickAccountantError
+from app.shop_sync.quick_accountant_macos import (
+    MacQuickAccountantWindow,
+    fingerprint,
+    workbook_ready,
+)
+
+
+def node(driver, ref):
+    return AXNode(driver, ref)
+
+
+def fake_ax(nodes):
+    def get(ref, key, _):
+        return (0, nodes[ref][key]) if key in nodes[ref] else (-1, None)
+
+    def put(ref, key, value):
+        nodes[ref][key] = value
+        return 0
+
+    driver = SimpleNamespace(
+        ax=SimpleNamespace(
+            AXUIElementCopyAttributeValue=get,
+            AXUIElementSetAttributeValue=put,
+            AXUIElementPerformAction=Mock(return_value=0),
+        ),
+        assert_frontmost=Mock(),
+        key=Mock(),
+        type_text=Mock(),
+    )
+    return driver
+
+
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        ("测试店:客服-千牛工作台", True),
+        ("测试店-千牛工作台", True),
+        ("测试店", True),
+        ("其他测试店:客服-千牛工作台", False),
+        ("测试店2-千牛工作台", False),
+        ("千牛登录", False),
+    ],
+)
+def test_exact_shop_window_identity(title, expected):
+    assert shop_in_window(title, "测试店") is expected
+
+
+def test_ax_tree_cycles_and_dom_identifier():
+    driver = fake_ax(
+        {
+            "root": {"AXChildren": ["field"], "AXSheets": ["field"]},
+            "field": {"AXChildren": ["root"], "AXDOMIdentifier": "user-info-dropdown"},
+        }
+    )
+    root = node(driver, "root")
+    assert len(list(root.walk())) == 2
+    assert root.find(identifier="user-info-dropdown").ref == "field"
+
+
+def test_duplicate_controls_rejected_before_input():
+    driver = fake_ax(
+        {
+            "r": {"AXChildren": ["a", "b"]},
+            "a": {"AXRole": "AXButton", "AXTitle": "确定"},
+            "b": {"AXRole": "AXButton", "AXTitle": "确定"},
+        }
+    )
+    with pytest.raises(QuickAccountantError, match="多个同名"):
+        node(driver, "r").find(label="确定", roles=("AXButton",))
+    driver.ax.AXUIElementPerformAction.assert_not_called()
+
+
+def test_no_secret_typing_when_qianniu_not_focused():
+    driver = fake_ax({"field": {"AXEnabled": True}})
+    driver.assert_frontmost.side_effect = QuickAccountantError("千牛失去焦点")
+    with pytest.raises(QuickAccountantError, match="失去焦点"):
+        node(driver, "field").text("Fixture123", secret=True)
+    driver.type_text.assert_not_called()
+    assert "AXValue" not in driver.ax.AXUIElementCopyAttributeValue("field", "unused", None)
+
+
+def test_missing_accessibility_permission_is_actionable(monkeypatch):
+    from app.shop_sync import macos_accessibility
+
+    ax = SimpleNamespace(AXIsProcessTrusted=lambda: False)
+    monkeypatch.setattr(macos_accessibility, "load_frameworks", lambda: (ax, None, None))
+    with pytest.raises(QuickAccountantError, match="辅助功能.*StaffDeck"):
+        MacAX()
+
+
+def test_native_dispatch_does_not_use_web_browser(monkeypatch):
+    from app.shop_sync import quick_accountant, quick_accountant_macos
+
+    export = Mock(return_value={"filename": "report.xlsx"})
+    monkeypatch.setattr(quick_accountant, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(quick_accountant_macos, "export_orders", export)
+    waiting = Mock()
+    assert quick_accountant.export_orders({"runId": "a"}, waiting, "Fixture123") == {
+        "filename": "report.xlsx"
+    }
+    export.assert_called_once_with({"runId": "a"}, waiting, "Fixture123")
+
+
+def collector(tmp_path):
+    task = MacQuickAccountantWindow.__new__(MacQuickAccountantWindow)
+    task.request = {"runId": "fixture", "identity": "shop-identity"}
+    task.shop = "测试店"
+    task.start, task.end = "2026-12-05 00:00:00", "2026-12-05 23:59:59"
+    task.destination = tmp_path / "staging" / "report.xlsx"
+    task.destination.parent.mkdir()
+    task.downloads = tmp_path / "Downloads"
+    task.downloads.mkdir()
+    task.prefix = "主订单_付款2026-12-05至2026-12-05_测试店_"
+    task.waiting_for_password = Mock()
+    return task
+
+
+def test_wrong_shop_never_submits_export(tmp_path):
+    task = collector(tmp_path)
+    document = Mock()
+    document.find.return_value = SimpleNamespace(name="其他店铺")
+    with pytest.raises(QuickAccountantError, match="店铺.*不一致"):
+        task._check_shop(document)
+
+
+def test_changed_dates_must_be_confirmed_by_payment_route(tmp_path, monkeypatch):
+    task = collector(tmp_path)
+    document = Mock()
+    document.get.return_value = "https://webview/application.html#trades?tpay_time/other-dates"
+    task.driver = SimpleNamespace(key=Mock())
+    monkeypatch.setattr(task, "_check_shop", Mock())
+    monkeypatch.setattr(task, "_document", lambda: document)
+    monkeypatch.setattr(task, "_button", Mock())
+    monkeypatch.setattr(task, "_select", Mock())
+    fields = {
+        label: SimpleNamespace(value=value, text=Mock())
+        for label, value in (("起始时间", task.start), ("结束时间", task.end))
+    }
+    document.find.side_effect = lambda **options: fields.get(options.get("label"))
+
+    def wait(find, seconds, message=""):
+        found = find()
+        if not found and message:
+            raise QuickAccountantError(message)
+        return found
+
+    monkeypatch.setattr(task, "_wait", wait)
+    with pytest.raises(QuickAccountantError, match="未确认付款日期"):
+        task._filter_orders(document)
+    assert not any(
+        call.kwargs.get("identifier") == "mono-background-download-btn"
+        for call in document.find.call_args_list
+    )
+
+
+def test_manual_password_waiting_state_cleared_on_timeout(tmp_path, monkeypatch):
+    task = collector(tmp_path)
+    monkeypatch.setattr(task, "_check_shop", Mock())
+    monkeypatch.setattr(task, "_wait", Mock(side_effect=QuickAccountantError("验证超时")))
+    with pytest.raises(QuickAccountantError, match="验证超时"):
+        task._verify_password(object(), (), None)
+    assert [call.args for call in task.waiting_for_password.call_args_list] == [(True,), (False,)]
+
+
+def test_restores_minimized_window_on_failure(tmp_path, monkeypatch):
+    task = collector(tmp_path)
+    previous = SimpleNamespace(processIdentifier=lambda: 100, activateWithOptions_=Mock())
+    task.application = SimpleNamespace(processIdentifier=lambda: 200, isHidden=lambda: False)
+    task.window = Mock()
+    task.window.get.return_value = True
+    task.driver = SimpleNamespace(workspace=SimpleNamespace(frontmostApplication=lambda: previous))
+    monkeypatch.setattr(task, "_activate", Mock())
+    monkeypatch.setattr(
+        task, "_open_quick_accountant", Mock(side_effect=QuickAccountantError("页面不可用"))
+    )
+    monkeypatch.setattr(task, "_frontmost", lambda: True)
+    with pytest.raises(QuickAccountantError, match="页面不可用"):
+        task.export()
+    task.window.set.assert_called_once_with("AXMinimized", True)
+    previous.activateWithOptions_.assert_called_once_with(0)
+
+
+def test_existing_download_not_archived_and_new_workbook_archived(tmp_path, monkeypatch):
+    task = collector(tmp_path)
+    link = SimpleNamespace(name=task.prefix + "001.xlsx", press=Mock())
+    old = task.downloads / link.name
+    with ZipFile(old, "w") as archive:
+        archive.writestr("xl/workbook.xml", "<workbook>old</workbook>")
+    monkeypatch.setattr(task, "_activate", Mock())
+    monkeypatch.setattr(task, "_save_dialog", lambda: None)
+
+    def wait(find, *_):
+        assert not find(), "An existing file must not satisfy this download"
+        with ZipFile(old, "w") as archive:
+            archive.writestr("xl/workbook.xml", "<workbook>new report</workbook>")
+        assert not find(), "Wait for a stable complete file"
+        assert find()
+
+    monkeypatch.setattr(task, "_wait", wait)
+    task._save(link)
+    assert task.destination.read_bytes() == old.read_bytes()
+    assert workbook_ready(task.destination)
+
+
+def test_invalid_excel_not_accepted(tmp_path):
+    path = tmp_path / "report.xlsx"
+    path.write_text("<html>login required</html>")
+    assert not workbook_ready(path)
+    assert fingerprint(path) is not None
+
+
+def test_multiple_matching_downloads_rejected(tmp_path, monkeypatch):
+    task = collector(tmp_path)
+    link = SimpleNamespace(name=task.prefix + "001.xlsx", press=Mock())
+    monkeypatch.setattr(task, "_activate", Mock())
+    monkeypatch.setattr(task, "_save_dialog", lambda: None)
+
+    def wait(find, *_):
+        (task.downloads / link.name).write_bytes(b"first")
+        (task.downloads / (Path(link.name).stem + " (1).xlsx")).write_bytes(b"second")
+        find()
+
+    monkeypatch.setattr(task, "_wait", wait)
+    with pytest.raises(QuickAccountantError, match="多份相同"):
+        task._save(link)
+
+
+def test_wrong_shop_native_windows_rejected(tmp_path, monkeypatch):
+    task = collector(tmp_path)
+    task.driver = SimpleNamespace(
+        applications=lambda: ["qianniu"],
+        windows=lambda app: [SimpleNamespace(name="其他店铺-千牛工作台", walk=lambda **kwargs: [])],
+    )
+    assert task._find_window() is None
+
+
+def test_framework_symbols_on_actual_macos():
+    import sys
+
+    if sys.platform != "darwin":
+        pytest.skip("Requires real macOS framework bridges")
+    from app.shop_sync.macos_accessibility import load_frameworks
+
+    ax, kit, quartz = load_frameworks()
+    assert isinstance(bool(ax.AXIsProcessTrusted()), bool)
+    assert kit.NSWorkspace.sharedWorkspace() is not None
+    # Construct without posting events or requesting permissions on CI.
+    event = quartz.CGEventCreateKeyboardEvent(None, 0, True)
+    quartz.CGEventKeyboardSetUnicodeString(event, 2, "测试")
+
+
+@pytest.mark.parametrize(
+    "state,expected",
+    [
+        ("connected", True),
+        ("required", True),
+        ("unbound", False),
+        ("open", False),
+        ("requested", False),
+    ],
+)
+def test_native_session_independent_from_browser_but_never_unbound(state, expected):
+    from app.shop_sync.models import ReportKind, native_export_allowed
+
+    shop = SimpleNamespace(identity="known", login_state=state, platform="tmall")
+    assert native_export_allowed(shop, [ReportKind.QUICK_ACCOUNTANT_ORDERS]) is expected
+    assert not native_export_allowed(shop, [ReportKind.QUICK_ACCOUNTANT_ORDERS, ReportKind.ORDERS])
+    shop.identity = ""
+    assert not native_export_allowed(shop, [ReportKind.QUICK_ACCOUNTANT_ORDERS])
+
+
+def test_native_ax_export_flow_filters_verifies_downloads_and_restores(tmp_path):
+    """Exercise the real collector against a synthetic native AX application tree."""
+    nodes = {
+        "app": {"AXRole": "AXApplication", "AXWindows": ["window"]},
+        "window": {
+            "AXRole": "AXWindow",
+            "AXTitle": "测试店:客服-千牛工作台",
+            "AXMinimized": True,
+            "AXChildren": ["page"],
+        },
+        "page": {
+            "AXRole": "AXWebArea",
+            "AXTitle": "订单管理 - 快计师",
+            "AXChildren": [
+                "shop",
+                "trades",
+                "start",
+                "end",
+                "order",
+                "time",
+                "filter",
+                "export",
+                "modal",
+            ],
+        },
+        "shop": {
+            "AXRole": "AXButton",
+            "AXTitle": "测试店",
+            "AXDOMIdentifier": "user-info-dropdown",
+        },
+        "trades": {"AXRole": "AXLink", "AXTitle": "交易管理"},
+        "start": {"AXRole": "AXTextField", "AXPlaceholderValue": "起始时间", "AXValue": ""},
+        "end": {"AXRole": "AXTextField", "AXPlaceholderValue": "结束时间", "AXValue": ""},
+        "order": {"AXRole": "AXPopUpButton", "AXValue": "主订单"},
+        "time": {"AXRole": "AXPopUpButton", "AXValue": "付款时间"},
+        "filter": {"AXRole": "AXButton", "AXTitle": "筛选"},
+        "export": {"AXRole": "AXButton", "AXDOMIdentifier": "mono-background-download-btn"},
+        "modal": {
+            "AXRole": "AXGroup",
+            "AXDOMIdentifier": "mono-background-download-modal",
+            "AXHidden": True,
+            "AXChildren": ["merge", "refund", "generate"],
+        },
+        "merge": {"AXRole": "AXRadioButton", "AXTitle": "合并至主订单", "AXValue": 0},
+        "refund": {"AXRole": "AXRadioButton", "AXTitle": "不导出退款", "AXValue": 0},
+        "generate": {"AXRole": "AXButton", "AXTitle": "开始导出"},
+        "password-panel": {
+            "AXRole": "AXGroup",
+            "AXChildren": ["password-title", "password", "confirm"],
+        },
+        "password-title": {"AXRole": "AXStaticText", "AXValue": "数据导出二次验证"},
+        "password": {"AXRole": "AXTextField", "AXSubrole": "AXSecureTextField"},
+        "confirm": {"AXRole": "AXButton", "AXTitle": "确定"},
+        "report": {
+            "AXRole": "AXLink",
+            "AXTitle": "主订单_付款2026-12-05至2026-12-05_测试店_001.xlsx",
+        },
+    }
+    driver = fake_ax(nodes)
+    app = SimpleNamespace(processIdentifier=lambda: 200, isHidden=lambda: False)
+    previous = SimpleNamespace(processIdentifier=lambda: 100, activateWithOptions_=Mock())
+    driver.workspace = SimpleNamespace(frontmostApplication=lambda: previous)
+    driver.applications = lambda: [app]
+    driver.windows = lambda _: [node(driver, "window")]
+    driver.app_node = lambda _: node(driver, "app")
+    driver.activate = lambda app, window: window.set("AXMinimized", False)
+    driver.launch = Mock()
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    actions = []
+
+    def press(ref, action):
+        actions.append(ref)
+        if ref == "filter":
+            nodes["page"]["AXURL"] = (
+                "https://webview/application.html#trades?/tpay_time/"
+                + nodes["start"]["AXValue"]
+                + "/"
+                + nodes["end"]["AXValue"]
+                + "/TRADE"
+            )
+        elif ref == "export":
+            nodes["modal"]["AXHidden"] = False
+        elif ref in ("merge", "refund"):
+            nodes[ref]["AXValue"] = 1
+        elif ref == "generate":
+            assert nodes["merge"]["AXValue"] == nodes["refund"]["AXValue"] == 1
+            nodes["page"]["AXChildren"].append("password-panel")
+        elif ref == "confirm":
+            assert nodes["password"]["AXValue"] == "Fixture123"
+            nodes["page"]["AXChildren"].remove("password-panel")
+            nodes["modal"]["AXChildren"].append("report")
+        elif ref == "report":
+            with ZipFile(downloads / nodes["report"]["AXTitle"], "w") as archive:
+                archive.writestr("xl/workbook.xml", "<workbook />")
+        return 0
+
+    driver.ax.AXUIElementPerformAction.side_effect = press
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    request = {
+        "runId": "native-flow",
+        "identity": "bound-id",
+        "shopName": "测试店",
+        "startDate": "2026-12-05",
+        "endDate": "2026-12-05",
+        "destination": str(staging),
+        "reportCheckpoint": str(tmp_path / "checkpoint.json"),
+    }
+    waiting = Mock()
+    task = MacQuickAccountantWindow(request, waiting, driver=driver)
+    task.downloads = downloads
+    assert task.export("Fixture123") == {
+        "status": "ok",
+        "identity": "bound-id",
+        "filename": "report.xlsx",
+    }
+    assert workbook_ready(staging / "report.xlsx")
+    assert nodes["window"]["AXMinimized"] is True
+    assert (
+        actions.index("filter")
+        < actions.index("generate")
+        < actions.index("confirm")
+        < actions.index("report")
+    )
+    assert request["startDate"] + " 00:00:00" == nodes["start"]["AXValue"]
+    assert request["endDate"] + " 23:59:59" == nodes["end"]["AXValue"]
+    waiting.assert_not_called()
+    driver.launch.assert_not_called()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_native_bridge_cleanup_and_sanitized_errors(monkeypatch, caplog, fail):
+    import sys
+
+    from app.shop_sync import quick_accountant_macos
+
+    pool = Mock()
+    monkeypatch.setitem(
+        sys.modules,
+        "Foundation",
+        SimpleNamespace(
+            NSAutoreleasePool=SimpleNamespace(alloc=lambda: SimpleNamespace(init=lambda: pool))
+        ),
+    )
+    instance = Mock()
+    instance.export.return_value = {"filename": "report.xlsx"}
+    if fail:
+        instance.export.side_effect = RuntimeError("bridge error including Fixture123")
+    monkeypatch.setattr(
+        quick_accountant_macos, "MacQuickAccountantWindow", Mock(return_value=instance)
+    )
+    if fail:
+        with pytest.raises(QuickAccountantError, match="页面操作未完成") as error:
+            quick_accountant_macos.export_orders({"runId": "a"}, Mock(), "Fixture123")
+        assert "Fixture123" not in str(error.value) and "Fixture123" not in caplog.text
+    else:
+        assert quick_accountant_macos.export_orders({"runId": "a"}, Mock()) == {
+            "filename": "report.xlsx"
+        }
+    pool.drain.assert_called_once_with()

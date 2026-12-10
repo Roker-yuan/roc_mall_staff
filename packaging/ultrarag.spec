@@ -62,6 +62,7 @@ hiddenimports = (
 if sys.platform == "darwin":
     hiddenimports = hiddenimports + collect_submodules("objc") + [
         "AppKit", "Foundation", "PyObjCTools", "PyObjCTools.AppHelper", "WebKit", "Security",
+        "ApplicationServices", "HIServices", "CoreText", "Quartz", "Quartz.CoreGraphics",
     ]
 
 if sys.platform == "win32":

@@ -42,6 +42,11 @@ packaging = [
   "pyinstaller>=6.6.0",
   "certifi>=2024.2.2"
 ]
+macos-shop-sync = [
+  "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'",
+  "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
+  "pyobjc-framework-Security>=10.0; sys_platform == 'darwin'"
+]
 
 [build-system]
 requires = ["setuptools>=68"]

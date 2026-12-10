@@ -83,6 +83,12 @@ async function respond(line, profileSession, verificationFile) {
       result = await runCommand(request, config, profileSession, verificationFile, progress);
     }
   } catch (error) {
+    try {
+      const frames = String(error.stack || "").split("\n").filter(line => /^\s+at /.test(line))
+        .map(line => line.replace(/https?:\/\/[^\s)]+/g, "[page]")).slice(0, 8);
+      writeFileSync(path.join(app.getPath("userData"), "collector-error.json"),
+        JSON.stringify({ operation: request?.operation, name: error.name, code: error.code, frames }), { mode: 0o600 });
+    } catch {}
     result = { status: error.status || "error", message: error.userMessage || "页面操作失败，请核对采集机的页面配置" };
     if (error.status === "verification_required" && request?.operation === "export"
       && ["orders", "refunds"].includes(request.kind)) {

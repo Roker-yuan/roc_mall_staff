@@ -4,7 +4,9 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
+from urllib.parse import quote
 from pydantic import BaseModel, Field
 from sqlalchemy import String, cast, func, or_, update
 from sqlalchemy.exc import IntegrityError
@@ -31,9 +33,11 @@ from app.shop_sync.models import (
     ShopLoginSettings,
     ShopMcpConnector,
     shop_name_key,
+    native_export_allowed,
 )
 from app.shop_sync.protected_settings import ShopSecretError, protect_export_password, protect_login_password
 from app.shop_sync.reports import artifact_path
+from app.shop_sync.storage import StorageError, save_download, storage_write
 
 router = APIRouter(prefix="/api/enterprise/shop-sync", tags=["shop-sync"])
 ACTIVE_RUN = (
@@ -449,7 +453,7 @@ def queue_run(
         if request.end_date != yesterday or (request.end_date - request.start_date).days not in (0, 6, 29):
             raise HTTPException(422, "商智商品成交明细请选择截至昨天的 1 天、7 天或 30 天")
     row = _lock_connection(db, tenant_id, platform=platform, connection_id=request.connection_id)
-    if not row or row.login_state != LoginState.CONNECTED:
+    if not row or (row.login_state != LoginState.CONNECTED and not native_export_allowed(row, kinds)):
         raise HTTPException(409, "请先绑定店铺并完成登录")
     if row.open_requested:
         raise HTTPException(409, "请等待店铺工作台打开")
@@ -487,7 +491,7 @@ def requeue_run(db: Session, run: ShopRun) -> ShopRun:
         _require_collection(run.platform, kind)
     row = _lock_connection(db, run.tenant_id, platform=run.platform, connection_id=run.connection_id)
     db.refresh(run)
-    if not row or row.login_state != LoginState.CONNECTED:
+    if not row or (row.login_state != LoginState.CONNECTED and not native_export_allowed(row, run.requested_reports())):
         raise HTTPException(409, "请先重新登录店铺")
     if row.open_requested:
         raise HTTPException(409, "请等待店铺工作台打开")
@@ -518,15 +522,56 @@ def report_file(
     report = db.get(ShopReport, (run_id, kind))
     if not report:
         raise HTTPException(404, "报表尚未生成")
-    path = artifact_path(user_data_dir() / "shop-sync", run_id, report)
-    if not path.is_file():
+    file = None
+    for _ in range(2):
+        try:
+            file = artifact_path(user_data_dir() / "shop-sync", run_id, report).open("rb")
+            break
+        except FileNotFoundError:
+            continue  # A migration may have switched locations between lookup and open.
+        except (OSError, StorageError) as exc:
+            raise HTTPException(503, "无法读取报表存储位置，请检查磁盘连接") from exc
+    if file is None:
         raise HTTPException(404, "报表文件不存在")
-    return FileResponse(
-        path,
-        filename=f"{platform}-{kind}-{run_id}{report.extension}",
+    def content():
+        try:
+            while block := file.read(1024 * 1024):
+                yield block
+        finally:
+            file.close()
+    filename = f"{platform}-{kind}-{run_id}{report.extension}"
+    return StreamingResponse(
+        content(),
         media_type="application/octet-stream",
-        headers={"Cache-Control": "no-store"},
+        headers={"Cache-Control": "no-store", "Content-Disposition": f"attachment; filename*=utf-8''{quote(filename)}"},
+        background=BackgroundTask(file.close),
     )
+
+
+@router.post("/runs/{run_id}/reports/{kind}/save")
+@storage_write
+def save_report_to_device(
+    run_id: str, kind: ReportKind, request: Request, user: AdminUser, db: ShopDatabase,
+    platform: ShopPlatform = ShopPlatform.TMALL,
+):
+    from app.api.desktop_updates import _local_request
+
+    if not _local_request(request):
+        raise HTTPException(403, "请在本机 StaffDeck 保存报表")
+    run = _get_run(db, user.tenant_id, run_id, platform)
+    report = db.get(ShopReport, (run_id, kind))
+    if not report:
+        raise HTTPException(404, "报表尚未生成")
+    root = user_data_dir() / "shop-sync"
+    try:
+        source = artifact_path(root, run_id, report)
+        if not source.is_file():
+            raise HTTPException(404, "报表文件不存在")
+        filename = f"{platform}-{kind}-{run.start_date}-{run.end_date}{report.extension}"
+        destination = save_download(root, source, filename)
+        return {"path": str(destination), "filename": destination.name}
+    except StorageError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 class LoginSettingsRead(BaseModel):
     username: str

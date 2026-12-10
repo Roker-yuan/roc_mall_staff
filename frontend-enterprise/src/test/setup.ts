@@ -1,3 +1,12 @@
+// jsdom has no layout observer; Radix checkbox measures its form-control proxy.
+if (typeof window !== 'undefined' && !globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 if (typeof window !== 'undefined' && !window.localStorage) {
   const values = new Map<string, string>();
   const storage: Storage = {

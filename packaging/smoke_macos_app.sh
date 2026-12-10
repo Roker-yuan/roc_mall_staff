@@ -77,7 +77,8 @@ for _ in $(seq 1 90); do
        grep -q 'Packaged collector probe passed: douyin' "$DATA_DIR/logs/staffdeck.log" &&
        grep -q 'Packaged collector probe passed: jd' "$DATA_DIR/logs/staffdeck.log" &&
        grep -q 'Packaged collector probe passed: pinduoduo' "$DATA_DIR/logs/staffdeck.log" &&
-       grep -q 'Packaged collector probe passed: tmall' "$DATA_DIR/logs/staffdeck.log"; then
+       grep -q 'Packaged collector probe passed: tmall' "$DATA_DIR/logs/staffdeck.log" &&
+       grep -q 'Packaged native Qianniu frameworks probe passed' "$DATA_DIR/logs/staffdeck.log"; then
       echo "OK: The native macOS window is healthy and all bundled collectors rendered a page ($(uname -m))"
       exit 0
     fi

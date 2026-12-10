@@ -8,15 +8,15 @@ function createAccountLogin(request, progress) {
       try { host = new URL(frame.url).hostname; } catch { continue; }
       if (!/(^|\.)(taobao.com|tmall.com|jinritemai.com|douyin.com|jd.com|pinduoduo.com)$/.test(host)) continue;
       if (attempted.has(frame)) {
-        const verification = await frame.executeJavaScriptInIsolatedWorld(1001, [{
-          code: "!![...document.querySelectorAll('input')].find(e => e.getClientRects().length && /验证码/.test(e.placeholder))",
-        }]).catch(() => false);
+        const verification = await frame.executeJavaScript(
+          "!![...document.querySelectorAll('input')].find(e => e.getClientRects().length && /验证码/.test(e.placeholder))",
+        ).catch(() => false);
         if (verification) await progress('waiting_verification');
         continue;
       }
-      const result = await frame.executeJavaScriptInIsolatedWorld(1001, [{
-        code: '(' + fillAccount.toString() + ')(' + JSON.stringify(request.credentials) + ')',
-      }]).catch(() => 'unavailable');
+      const result = await frame.executeJavaScript(
+        '(' + fillAccount.toString() + ')(' + JSON.stringify(request.credentials) + ')',
+      ).catch(() => 'unavailable');
       if (result === 'submitted' || result === 'verification') attempted.add(frame);
       if (result === 'verification') await progress('waiting_verification');
       if (result === 'submitted') await progress('password_submitted');

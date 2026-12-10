@@ -55,6 +55,7 @@ import OpenPlatformPage from "./pages/OpenPlatformPage";
 import SkillsPage from "./pages/SkillsPage";
 import ShopSyncPage from "./pages/ShopSyncPage";
 import ShopMcpSettings from "./pages/ShopMcpSettings";
+import GeneralSettings from "./pages/GeneralSettings";
 import {
   ScheduledTaskEditPage,
   ScheduledTaskNewPage,
@@ -673,6 +674,7 @@ function Shell({
                   )
                 }
               />
+              <Route path={EnterpriseRoute.Settings} element={<GeneralSettings />} />
               <Route
                 path={EnterpriseRoute.ShopSync}
                 element={

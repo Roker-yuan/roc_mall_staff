@@ -20,6 +20,7 @@ type Props = {
   status: HistoryStatus;
   report: ReportSelection | 'all';
   page: number;
+  pageSize?: number;
   locked: boolean;
   canRetry: boolean;
   onStatusChange: (status: HistoryStatus) => void;
@@ -32,8 +33,8 @@ type Props = {
 };
 
 export default function ShopSyncHistory({ history, platform, reports, loading, hasShop, status, report, page, locked,
-  canRetry, onStatusChange, onReportChange, onPageChange, onDownload, onRetry, onLogin, canLogin }: Props) {
-  const pages = Math.max(1, Math.ceil(history.total / HISTORY_PAGE_SIZE));
+  pageSize = HISTORY_PAGE_SIZE, canRetry, onStatusChange, onReportChange, onPageChange, onDownload, onRetry, onLogin, canLogin }: Props) {
+  const pages = Math.max(1, Math.ceil(history.total / pageSize));
 
   return (
     <section aria-labelledby={`${platform}-sync-runs`} aria-busy={loading} className="overflow-hidden rounded-xl border border-border bg-card">

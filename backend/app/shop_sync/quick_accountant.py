@@ -27,8 +27,12 @@ class QuickAccountantError(RuntimeError):
 def export_orders(
     request: dict, waiting_for_password: Callable[[bool], None], password: str | None = None,
 ) -> dict:
+    if sys.platform == "darwin":
+        from app.shop_sync.quick_accountant_macos import export_orders as export_macos_orders
+
+        return export_macos_orders(request, waiting_for_password, password)
     if sys.platform != "win32":
-        raise QuickAccountantError("快计师采集需要在已登录千牛客户端的 Windows 电脑上运行")
+        raise QuickAccountantError("快计师采集需要 Windows 或 macOS 的千牛客户端")
     try:
         import uiautomation as ui
     except ImportError as exc:
@@ -434,13 +438,14 @@ class QuickAccountantWindow:
         handle = self.window.NativeWindowHandle
         previous = self.ui.GetForegroundWindow()
         was_minimized = self.ui.IsIconic(handle)
-        result = self._export(password)
-        if self.ui.GetForegroundWindow() == handle:
-            if was_minimized:
-                self.ui.ShowWindow(handle, self.ui.SW.Minimize)
-            elif previous and previous != handle:
-                self.ui.SetForegroundWindow(previous)
-        return result
+        try:
+            return self._export(password)
+        finally:
+            if self.ui.GetForegroundWindow() == handle:
+                if was_minimized:
+                    self.ui.ShowWindow(handle, self.ui.SW.Minimize)
+                elif previous and previous != handle:
+                    self.ui.SetForegroundWindow(previous)
 
     def _export(self, password):
         self._activate(self.window)

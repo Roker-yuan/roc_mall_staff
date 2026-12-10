@@ -36,11 +36,13 @@ from app.shop_sync.models import (
     ShopRun,
     TmallShopSettings,
     shop_name_key,
+    native_export_allowed,
 )
 from app.shop_sync.protected_settings import ShopSecretError, unprotect_export_password, unprotect_login_password
 from app.shop_sync.models import ShopLoginSettings
 from app.shop_sync.quick_accountant import QuickAccountantError, export_orders as export_quick_accountant_orders
 from app.shop_sync.reports import ReportError, import_report
+from app.shop_sync.storage import StorageError
 
 logger = logging.getLogger("staffdeck.shop_sync.worker")
 Browser = Callable[[dict], dict]
@@ -496,9 +498,9 @@ class ShopWorker:
         try:
             if row is None or row.tenant_id != run.tenant_id or row.platform != run.platform:
                 raise BrowserError("采集任务找不到对应店铺")
-            if row.login_state != LoginState.CONNECTED or not row.identity:
-                raise LoginRequired("请重新登录已绑定店铺")
             kinds = run.requested_reports()
+            if (row.login_state != LoginState.CONNECTED or not row.identity) and not native_export_allowed(row, kinds):
+                raise LoginRequired("请重新登录已绑定店铺")
             supported = platform_catalog()[self.platform].report_kinds
             if any(kind not in supported for kind in kinds):
                 raise BrowserError("当前版本暂不支持该报表")
@@ -518,7 +520,7 @@ class ShopWorker:
                         break
                 except LoginRequired:
                     raise
-                except (BrowserError, ReportError, QuickAccountantError, ShopSecretError) as exc:
+                except (BrowserError, ReportError, QuickAccountantError, ShopSecretError, StorageError) as exc:
                     db.rollback()
                     failed_kinds.append(kind)
                     if run.report_kinds:
@@ -583,14 +585,7 @@ class ShopWorker:
                 settings = db.get(TmallShopSettings, row.profile_id)
                 encrypted = settings.quick_accountant_export_password_encrypted if settings else ""
                 password = unprotect_export_password(encrypted, row) if encrypted else None
-                if sys.platform == "darwin":
-                    result = self.browser({
-                        **command,
-                        "exportPassword": password,
-                        "on_progress": lambda stage: waiting_for_password(stage == "waiting_export_password"),
-                    })
-                else:
-                    result = self.quick_accountant(command, waiting_for_password, password)
+                result = self.quick_accountant(command, waiting_for_password, password)
             elif self.platform in (ShopPlatform.DOUYIN, ShopPlatform.JD, ShopPlatform.PINDUODUO):
                 def waiting_for_download(stage: str) -> None:
                     if stage == RunState.WAITING_PLATFORM_DOWNLOAD:
@@ -656,6 +651,11 @@ def _serve_platform(
     export_timeout = 540 if platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO} else 240
     with ElectronBrowser(executable, project, config, export_timeout=export_timeout, stop=stop, embedded=embedded) as browser:
         if embedded and os.environ.get("STAFFDECK_VERIFY_SHOP_COLLECTOR") == "1":
+            if platform == ShopPlatform.TMALL:
+                from app.shop_sync.macos_accessibility import load_frameworks
+
+                load_frameworks()
+                logger.info("Packaged native Qianniu frameworks probe passed")
             with tempfile.TemporaryDirectory(prefix="采集 验证-", dir=root) as directory:
                 profile = Path(directory).resolve()
                 try:

@@ -13,10 +13,13 @@ import { ShopBindingState, ShopLoginState, ShopPlatform, ShopReportKind, ShopRun
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
 import type { BadgeTone } from './scheduled-tasks/shared';
 import ShopAccountSettings from './ShopAccountSettings';
+import { useWorkspacePreferences } from '@/lib/workspace-preferences';
+import { notify } from '@/components/ui/app-toast';
+import type { StoragePreferences } from '@/components/StorageSettings';
 import ShopPlatformPreview, { type ReportGroup } from './ShopPlatformPreview';
 import ShopSyncHistory from './ShopSyncHistory';
 import {
-  HISTORY_PAGE_SIZE, douyinReports, emptyHistory, externalReports, periodText, pinduoduoReports, reportName, runBadge, shanghaiDay,
+  douyinReports, emptyHistory, externalReports, periodText, pinduoduoReports, reportName, runBadge, shanghaiDay,
   type HistoryStatus, type ReportSelection, type RunHistory, type ShopReport, type ShopRun,
 } from './shopSyncReports';
 
@@ -72,7 +75,7 @@ const reportHint: Record<ReportSelection, string> = {
   [ShopReportKind.Products]: '单日报表自动下载。跨日需在生意参谋窗口选择日期并下载。',
   [ShopReportKind.Content]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
   [ShopReportKind.SitewideCostRatio]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
-  [ShopReportKind.QuickAccountantOrders]: '按付款时间采集。已保存导出密码时，快计师会自动完成验证。',
+  [ShopReportKind.QuickAccountantOrders]: '通过本机千牛客户端按付款时间采集，请先在千牛登录对应店铺。已保存导出密码时会自动验证。Mac 首次使用需在系统设置中允许 StaffDeck 辅助功能权限。',
   [ShopReportKind.JDShangzhiProducts]: '按 SKU 汇总成交明细，归档商智原始文件。请选择截至昨天的 1 天、7 天或 30 天。',
   [ShopReportKind.JDOrders]: '按北京时间的下单时间采集全部订单状态，归档京麦原始文件。加密文件使用京麦提供的密码打开。',
   [ShopReportKind.JDShangzhiProductsSPU]: '按商品汇总各规格的成交指标。请选择截至昨天的 1 天、7 天或 30 天。',
@@ -183,6 +186,8 @@ export default function ShopSyncPage({ onLogout }: { onLogout: () => void }) {
 function ConnectedShopSync({ active, definition, platformLabel }: {
   active: boolean; definition: PlatformDefinition; platformLabel: string;
 }) {
+  const { preferences } = useWorkspacePreferences();
+  const pageSize = preferences.historyPageSize;
   const { id: platform, collection_enabled: collectionEnabled, report_kinds: reportKinds } = definition;
   const tmall = platform === ShopPlatform.Tmall;
   const douyin = platform === ShopPlatform.Douyin;
@@ -203,9 +208,10 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('all');
   const [historyReport, setHistoryReport] = useState<ReportSelection | 'all'>('all');
   const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [pageSize]);
   const [revision, refresh] = useState(0);
-  const [startDate, setStartDate] = useState(() => shanghaiDay(1));
-  const [endDate, setEndDate] = useState(startDate);
+  const [startDate, setStartDate] = useState(() => shanghaiDay(preferences.collectionDays));
+  const [endDate, setEndDate] = useState(() => shanghaiDay(1));
   const [reportSelection, setReportSelection] = useState<ReportSelection>(reports[0] ?? 'transactions');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -213,7 +219,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
   const [actionError, setActionError] = useState('');
   const filters = `${historyStatus}:${historyReport}`;
   const historyParams = new URLSearchParams({
-    connection_id: selectedStore, status: historyStatus, page: String(page), page_size: String(HISTORY_PAGE_SIZE),
+    connection_id: selectedStore, status: historyStatus, page: String(page), page_size: String(pageSize),
   });
   if (historyReport !== 'all') historyParams.set('report_kind', historyReport);
   const historyKey = historyParams.toString();
@@ -249,7 +255,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
           }
         }
         setSnapshot({ key: historyKey, filters, store: selectedStore, revision, history: nextHistory });
-        const lastPage = Math.max(1, Math.ceil(nextHistory.total / HISTORY_PAGE_SIZE));
+        const lastPage = Math.max(1, Math.ceil(nextHistory.total / pageSize));
         if (page > lastPage) setPage(lastPage);
         setPollError('');
       } catch (error) {
@@ -346,6 +352,17 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
 
   async function download(run: ShopRun, report: ShopReport) {
     await action(async () => {
+      const storage = await api.get<StoragePreferences | null>('/api/desktop-storage').catch((error: unknown) => {
+        if ((error as { status?: number })?.status === 404) return null;
+        throw error;
+      });
+      if (storage?.can_save_locally) {
+        const saved = await api.post<{ path: string }>(`${endpoint}/runs/${run.id}/reports/${report.kind}/save${query}`);
+        notify.info('报表已保存到默认存储位置', { description: saved.path, duration: 6500,
+          action: { label: '打开文件夹', onClick: () => { void api.post('/api/desktop-storage/open?downloads=true').catch(() => notify.error('无法打开存储文件夹。')); } },
+        });
+        return;
+      }
       const blob = await api.blob(`${endpoint}/runs/${run.id}/reports/${report.kind}${query}`);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -368,7 +385,9 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
   const task = activeRun ?? latestRun;
   const storeReady = storeSnapshot?.revision === revision;
   const canLogin = Boolean(connection && storeReady && !loginPending && !openingShop && !busy && !submitting && !bindingStep);
-  const canCollect = Boolean(connected && storeReady && !openingShop && !activeRun && !submitting && !bindingStep);
+  const nativeClientReport = tmall && reportSelection === ShopReportKind.QuickAccountantOrders;
+  const canUseSession = connected || (nativeClientReport && connection && login === ShopLoginState.Required);
+  const canCollect = Boolean(canUseSession && storeReady && !openingShop && !activeRun && !submitting && !bindingStep);
   const singleDayReport = reportSelection === ShopReportKind.DouyinProductList;
   const today = Date.now();
   const needsShangzhiDates = reportSelection === ShopReportKind.JDShangzhiProducts || reportSelection === ShopReportKind.JDShangzhiProductsSPU;
@@ -394,9 +413,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
               登录账号 <span className="font-medium text-foreground">{connection?.account_name || '重新登录后显示'}</span>
             </p>
           )}
-          {connection && (
-            <ShopAccountSettings key={connection.profile_id} shop={connection} tmall={tmall} onChanged={() => refresh(previous => previous + 1)} />
-          )}
+
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -414,6 +431,9 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
               </SelectContent>
             </Select>
           )}
+          {connection && <ShopAccountSettings key={connection.profile_id} shop={connection} tmall={tmall}
+            platformLabel={platformLabel} disabled={loginPending || Boolean(openingShop) || Boolean(activeRun) || Boolean(bindingStep)}
+            onChanged={() => refresh(previous => previous + 1)} />}
           {connection && (
             <>
               <Button type="button" variant={connected ? 'outline' : 'default'} disabled={!canLogin}
@@ -504,7 +524,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
                 : reportSelection === 'transactions' ? '同步订单和退款' : '采集所选报表'}
             </Button>
             <p id={`${platform}-report-hint`} className="min-w-44 flex-1 text-xs leading-relaxed text-muted-foreground">
-              {!loading && !connected
+              {!loading && !canUseSession
                 ? (connection ? '完成登录后可发起采集。' : '完成店铺绑定后可发起采集。')
                 : selectedReportHint}
             </p>
@@ -556,7 +576,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
       )}
 
       {supportsCollection ? <ShopSyncHistory
-        platform={platform} reports={reports}
+        platform={platform} reports={reports} pageSize={pageSize}
         history={history} hasShop={Boolean(connection)} loading={loading || Boolean(connection && !historyLoaded && !pollError)}
         status={historyStatus} report={historyReport} page={page} locked={submitting}
         canRetry={canCollect} canLogin={canLogin}

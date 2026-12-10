@@ -30,11 +30,19 @@ def load_frameworks():
                 "AXUIElementSetAttributeValue",
                 "AXUIElementPerformAction",
                 "AXUIElementCreateApplication",
+                "AXUIElementCopyActionNames",
+                "AXValueGetValue",
             ),
         ),
         (
             Quartz,
-            ("CGEventPostToPid", "CGEventCreateKeyboardEvent", "CGEventKeyboardSetUnicodeString"),
+            (
+                "CGEventPostToPid",
+                "CGEventCreateKeyboardEvent",
+                "CGEventKeyboardSetUnicodeString",
+                "CGEventCreateMouseEvent",
+                "CGEventSetIntegerValueField",
+            ),
         ),
         (AppKit, ("NSWorkspace",)),
     ):
@@ -81,11 +89,15 @@ class AXNode:
         return [AXNode(self.driver, ref) for ref in refs]
 
     def walk(self, depth=22):
-        pending = [(self, 0)]
+        for node, _ in self.walk_paths(depth):
+            yield node
+
+    def walk_paths(self, depth=22):
+        pending = [(self, ())]
         seen = set()
         count = 0
         while pending:
-            node, level = pending.pop()
+            node, parents = pending.pop()
             # AX trees may contain parent aliases and repeated sheets.
             marker = node.ref
             if marker in seen:
@@ -96,9 +108,78 @@ class AXNode:
             count += 1
             if count > 12000:
                 raise QuickAccountantError("千牛页面控件过多，请关闭多余标签后补跑")
-            yield node
-            if level < depth:
-                pending.extend((child, level + 1) for child in reversed(node.children()))
+            yield node, parents
+            if len(parents) < depth:
+                pending.extend((child, (*parents, node)) for child in reversed(node.children()))
+
+    def actions(self):
+        code, names = self.driver.ax.AXUIElementCopyActionNames(self.ref, None)
+        return set(names or ()) if code == 0 else set()
+
+    def navigation(self, labels, *, allow_text=False, prefer_scopes=()):
+        """Resolve named native cards as well as web links, without arbitrary text clicks."""
+        labels = set(labels)
+        matches = {}
+        for node, parents in self.walk_paths():
+            if not labels.intersection(node.labels()) or not node.get("AXEnabled", True):
+                continue
+            target = node
+            # Card labels/images often have no action; their immediate group does.
+            for parent in reversed(parents[-3:]):
+                if parent.role not in ("AXGroup", "AXButton", "AXLink", "AXMenuItem"):
+                    break
+                texts = {
+                    text.strip()
+                    for child in parent.walk(depth=3)
+                    if child.role in ("AXStaticText", "AXImage", "AXButton", "AXLink")
+                    for text in child.labels()
+                    if text.strip()
+                }
+                if texts - labels:
+                    break
+                if "AXPress" in parent.actions():
+                    target = parent
+                    break
+                if parent.role == "AXGroup" and parent.get("AXPosition") is not None:
+                    target = parent
+                    break
+            if (
+                target.role == "AXStaticText"
+                and not allow_text
+                and "AXPress" not in target.actions()
+            ):
+                continue  # Section headings are not navigation controls.
+            scope = 0
+            for index, parent in enumerate(parents):
+                if parent.role not in ("AXGroup", "AXPopover", "AXMenu"):
+                    continue
+                if set(prefer_scopes).intersection(parent.labels()) or any(
+                    child.role == "AXStaticText" and set(prefer_scopes).intersection(child.labels())
+                    for child in parent.children()
+                ):
+                    scope = index + 1
+            old = matches.get(target.ref)
+            if old is None or scope > old[1]:
+                matches[target.ref] = (target, scope)
+        if matches:
+            best_scope = max(scope for _, scope in matches.values())
+            matches = {
+                ref: target for ref, (target, scope) in matches.items() if scope == best_scope
+            }
+        if len(matches) > 1:
+            raise QuickAccountantError(
+                "千牛显示了多个相同应用入口，请保留一个应用面板或打开快计师后补跑"
+            )
+        return next(iter(matches.values()), None)
+
+    def navigate(self, window):
+        if not self.get("AXEnabled", True):
+            raise QuickAccountantError("千牛应用入口不可用，请完成当前弹窗后补跑")
+        if "AXPress" in self.actions():
+            self.press()
+        else:
+            # Only the bounded, semantically resolved navigation target permits this fallback.
+            self.driver.click_navigation(self, window)
 
     def find(self, *, label=None, roles=(), identifier=None):
         matches = [
@@ -205,6 +286,50 @@ class MacAX:
             or current.processIdentifier() != self.application.processIdentifier()
         ):
             raise QuickAccountantError("千牛失去焦点，已暂停页面输入，请补跑")
+
+    def click_navigation(self, target, window):
+        """Click an AX-provided card rectangle, scoped to the verified Qianniu process."""
+        import math
+
+        self.assert_frontmost()
+        if window.get("AXMinimized", False) or window.get("AXSheets", []):
+            raise QuickAccountantError("千牛窗口被最小化或有待处理弹窗，请处理后补跑")
+
+        def rectangle(node):
+            values = []
+            for name, kind in (("AXPosition", 1), ("AXSize", 2)):
+                raw = node.get(name)
+                if raw is None:
+                    raise QuickAccountantError("千牛未提供应用入口的位置，请手动打开快计师后补跑")
+                ok, value = self.ax.AXValueGetValue(raw, kind, None)
+                if not ok:
+                    raise QuickAccountantError("无法识别千牛应用卡片的位置，请手动打开快计师后补跑")
+                values.extend(float(number) for number in value)
+            if len(values) != 4 or not all(math.isfinite(number) for number in values):
+                raise QuickAccountantError("千牛应用卡片位置无效，请重新打开应用面板后补跑")
+            return values
+
+        x, y, width, height = rectangle(target)
+        wx, wy, ww, wh = rectangle(window)
+        if not (
+            2 <= width <= 600
+            and 2 <= height <= 200
+            and wx <= x
+            and wy <= y
+            and x + width <= wx + ww
+            and y + height <= wy + wh
+        ):
+            raise QuickAccountantError("千牛应用卡片不在店铺窗口内，请重新打开应用面板后补跑")
+        point = (x + width / 2, y + height / 2)
+        for kind in (self.quartz.kCGEventLeftMouseDown, self.quartz.kCGEventLeftMouseUp):
+            self.assert_frontmost()
+            event = self.quartz.CGEventCreateMouseEvent(
+                None, kind, point, self.quartz.kCGMouseButtonLeft
+            )
+            if event is None:
+                raise QuickAccountantError("无法操作千牛应用卡片，请检查辅助功能权限后补跑")
+            self.quartz.CGEventSetIntegerValueField(event, self.quartz.kCGMouseEventClickState, 1)
+            self.quartz.CGEventPostToPid(self.application.processIdentifier(), event)
 
     def key(self, code, *, command=False, shift=False):
         self.assert_frontmost()

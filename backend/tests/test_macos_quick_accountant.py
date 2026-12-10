@@ -31,12 +31,172 @@ def fake_ax(nodes):
             AXUIElementCopyAttributeValue=get,
             AXUIElementSetAttributeValue=put,
             AXUIElementPerformAction=Mock(return_value=0),
+            AXUIElementCopyActionNames=lambda ref, _: (
+                0,
+                nodes[ref].get(
+                    "actions",
+                    ["AXPress"]
+                    if nodes[ref].get("AXRole") in ("AXButton", "AXLink", "AXMenuItem")
+                    else [],
+                ),
+            ),
         ),
         assert_frontmost=Mock(),
         key=Mock(),
         type_text=Mock(),
     )
     return driver
+
+
+@pytest.mark.parametrize("pressable", [False, True])
+def test_installed_app_image_and_text_resolve_to_one_card(pressable):
+    nodes = {
+        "window": {"AXRole": "AXWindow", "AXChildren": ["card"]},
+        "card": {
+            "AXRole": "AXGroup",
+            "AXPosition": (100, 200),
+            "AXChildren": ["icon", "title"],
+            "actions": ["AXPress"] if pressable else [],
+        },
+        "icon": {"AXRole": "AXImage", "AXDescription": "快计师"},
+        "title": {"AXRole": "AXStaticText", "AXValue": "快计师"},
+    }
+    driver = fake_ax(nodes)
+    driver.click_navigation = Mock()
+    window = node(driver, "window")
+    card = window.navigation(("快计师",), allow_text=True)
+    assert card.ref == "card"
+    card.navigate(window)
+    if pressable:
+        driver.ax.AXUIElementPerformAction.assert_called_once_with("card", "AXPress")
+        driver.click_navigation.assert_not_called()
+    else:
+        driver.click_navigation.assert_called_once_with(card, window)
+        driver.ax.AXUIElementPerformAction.assert_not_called()
+
+
+def test_app_navigation_ignores_hidden_disabled_and_noninteractive_heading():
+    driver = fake_ax(
+        {
+            "window": {"AXRole": "AXWindow", "AXChildren": ["hidden", "disabled", "heading"]},
+            "hidden": {"AXRole": "AXImage", "AXDescription": "快计师", "AXHidden": True},
+            "disabled": {"AXRole": "AXButton", "AXTitle": "快计师", "AXEnabled": False},
+            "heading": {"AXRole": "AXStaticText", "AXValue": "我的应用"},
+        }
+    )
+    window = node(driver, "window")
+    assert window.navigation(("快计师",), allow_text=True) is None
+    assert window.navigation(("我的应用",)) is None
+
+
+def test_ambiguous_app_cards_never_click_arbitrary_entry():
+    driver = fake_ax(
+        {
+            "window": {"AXRole": "AXWindow", "AXChildren": ["a", "b"]},
+            "a": {"AXRole": "AXImage", "AXDescription": "快计师"},
+            "b": {"AXRole": "AXLink", "AXTitle": "快计师财务"},
+        }
+    )
+    with pytest.raises(QuickAccountantError, match="多个相同应用入口"):
+        node(driver, "window").navigation(("快计师", "快计师财务"), allow_text=True)
+    driver.ax.AXUIElementPerformAction.assert_not_called()
+
+
+def test_my_apps_popover_is_preferred_over_service_recommendations():
+    driver = fake_ax(
+        {
+            "window": {"AXRole": "AXWindow", "AXChildren": ["recommendation", "popover"]},
+            "recommendation": {"AXRole": "AXLink", "AXTitle": "快计师"},
+            "popover": {"AXRole": "AXGroup", "AXChildren": ["heading", "installed"]},
+            "heading": {"AXRole": "AXStaticText", "AXValue": "我的应用"},
+            "installed": {"AXRole": "AXLink", "AXTitle": "快计师"},
+        }
+    )
+    target = node(driver, "window").navigation(
+        ("快计师",), allow_text=True, prefer_scopes=("我的应用",)
+    )
+    assert target.ref == "installed"
+
+
+def test_navigation_does_not_click_an_unrelated_parent_action():
+    driver = fake_ax(
+        {
+            "window": {"AXRole": "AXWindow", "AXChildren": ["board"]},
+            "board": {
+                "AXRole": "AXGroup",
+                "AXChildren": ["title", "other"],
+                "actions": ["AXPress"],
+            },
+            "title": {"AXRole": "AXStaticText", "AXValue": "快计师"},
+            "other": {"AXRole": "AXLink", "AXTitle": "购买"},
+        }
+    )
+    target = node(driver, "window").navigation(("快计师",), allow_text=True)
+    assert target.ref == "title"
+    driver.ax.AXUIElementPerformAction.assert_not_called()
+
+
+def test_native_app_opens_through_service_and_my_apps_without_windows_search(tmp_path):
+    task = collector(tmp_path)
+    nodes = {
+        "window": {"AXRole": "AXWindow", "AXChildren": ["service"]},
+        "service": {"AXRole": "AXButton", "AXTitle": "服务"},
+        "apps": {"AXRole": "AXButton", "AXTitle": "前往我的应用"},
+        "card": {"AXRole": "AXGroup", "AXChildren": ["icon", "title"], "actions": ["AXPress"]},
+        "icon": {"AXRole": "AXImage", "AXDescription": "快计师"},
+        "title": {"AXRole": "AXStaticText", "AXValue": "快计师"},
+        "page": {"AXRole": "AXWebArea", "AXTitle": "快计师财务"},
+    }
+    driver = fake_ax(nodes)
+    actions = []
+
+    def press(ref, _):
+        actions.append(ref)
+        nodes["window"]["AXChildren"] = [{"service": "apps", "apps": "card", "card": "page"}[ref]]
+        return 0
+
+    driver.ax.AXUIElementPerformAction.side_effect = press
+    task.window = node(driver, "window")
+    assert task._open_quick_accountant().ref == "page"
+    assert actions == ["service", "apps", "card"]
+    driver.type_text.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "position,focused", [((100, 200), True), ((1300, 200), True), ((100, 200), False)]
+)
+def test_card_mouse_fallback_is_bounded_and_process_scoped(position, focused):
+    nodes = {
+        "window": {"AXPosition": (0, 0), "AXSize": (1200, 800)},
+        "card": {"AXPosition": position, "AXSize": (100, 60)},
+    }
+    driver = MacAX.__new__(MacAX)
+    driver.ax = fake_ax(nodes).ax
+    driver.ax.AXValueGetValue = lambda raw, kind, _: (True, raw)
+    driver.assert_frontmost = Mock()
+    if not focused:
+        driver.assert_frontmost.side_effect = QuickAccountantError("千牛失去焦点")
+    driver.application = SimpleNamespace(processIdentifier=lambda: 200)
+    driver.quartz = SimpleNamespace(
+        kCGEventLeftMouseDown=1,
+        kCGEventLeftMouseUp=2,
+        kCGMouseButtonLeft=0,
+        kCGMouseEventClickState=1,
+        CGEventCreateMouseEvent=Mock(return_value="event"),
+        CGEventSetIntegerValueField=Mock(),
+        CGEventPostToPid=Mock(),
+    )
+    if position == (100, 200) and focused:
+        driver.click_navigation(node(driver, "card"), node(driver, "window"))
+        assert [call.args[0] for call in driver.quartz.CGEventPostToPid.call_args_list] == [
+            200,
+            200,
+        ]
+        assert driver.quartz.CGEventCreateMouseEvent.call_args_list[0].args[2] == (150, 230)
+    else:
+        with pytest.raises(QuickAccountantError):
+            driver.click_navigation(node(driver, "card"), node(driver, "window"))
+        driver.quartz.CGEventPostToPid.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -256,6 +416,13 @@ def test_framework_symbols_on_actual_macos():
     # Construct without posting events or requesting permissions on CI.
     event = quartz.CGEventCreateKeyboardEvent(None, 0, True)
     quartz.CGEventKeyboardSetUnicodeString(event, 2, "测试")
+    point = ax.AXValueCreate(ax.kAXValueCGPointType, (100.0, 200.0))
+    ok, value = ax.AXValueGetValue(point, ax.kAXValueCGPointType, None)
+    assert ok and tuple(value) == (100.0, 200.0)
+    event = quartz.CGEventCreateMouseEvent(
+        None, quartz.kCGEventLeftMouseDown, tuple(value), quartz.kCGMouseButtonLeft
+    )
+    assert event is not None  # Construct only: never post mouse events on CI.
 
 
 @pytest.mark.parametrize(

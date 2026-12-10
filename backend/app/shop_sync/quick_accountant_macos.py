@@ -158,29 +158,78 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
         return matches[0] if matches else None
 
     def _open_quick_accountant(self):
+        try:
+            return self._navigate_quick_accountant()
+        except QuickAccountantError:
+            # Keep actionable diagnostics without storing the AX tree, accounts or page values.
+            roles = {}
+            try:
+                for node in self.window.walk():
+                    if any(label.startswith("快计师") for label in node.labels()):
+                        roles[node.role] = roles.get(node.role, 0) + 1
+            except Exception:  # noqa: BLE001 - diagnostics must preserve the original failure
+                roles = {"unavailable": 1}
+            logger.warning(
+                "Mac 千牛应用入口未打开 task=%s candidate_roles=%s",
+                self.request.get("runId"),
+                roles,
+            )
+            raise
+
+    def _navigate_quick_accountant(self):
         document = self._document()
         if document:
             return document
         # Only semantic controls inside the already verified shop workbench are used.
-        app = self.window.find(label="快计师", roles=BUTTONS)
-        if not app:
-            entry = self.window.find(label="我的应用", roles=BUTTONS)
-            if not entry:
-                entry = self.window.find(label="服务", roles=BUTTONS)
+        aliases = ("快计师", "快计师财务")
+        entries = ("前往我的应用", "我的应用", "服务")
+        visited = set()
+
+        def app_card():
+            return self.window.navigation(aliases, allow_text=True, prefer_scopes=("我的应用",))
+
+        app = app_card()
+        for _ in range(len(entries)):
+            if app:
+                break
+            entry = None
+            for label in entries:
+                if label not in visited:
+                    entry = self.window.navigation((label,))
+                    if entry:
+                        visited.add(label)
+                        break
             if not entry:
                 raise QuickAccountantError(
                     "千牛未提供可操作的应用入口，请在客户端手动打开该店铺的快计师后补跑"
                 )
-            entry.press()
-            search = self._wait(lambda: self.window.find(label="搜索本地应用", roles=FIELDS), 8)
-            if search:
-                search.text("快计师")
-            app = self._wait(
-                lambda: self.window.find(label="快计师", roles=BUTTONS),
+            entry.navigate(self.window)
+
+            # Current Mac Qianniu exposes installed apps as image/text cards. It need not
+            # contain the Windows-only "搜索本地应用" field; wait for the real card instead.
+            def ready():
+                document = self._document()
+                card = app_card()
+                if document or card:
+                    return True
+                return any(
+                    self.window.navigation((label,)) for label in entries if label not in visited
+                )
+
+            self._wait(
+                ready,
                 12,
-                "千牛应用中未找到快计师，请检查该店铺已订购并授权",
+                "千牛未能识别快计师应用卡片，请在「我的应用」打开快计师后补跑；这不代表未订购或未授权",
             )
-        app.press()
+            document = self._document()
+            if document:
+                return document
+            app = app_card()
+        if not app:
+            raise QuickAccountantError(
+                "千牛已打开应用页面，但未识别到快计师入口，请手动打开快计师后补跑"
+            )
+        app.navigate(self.window)
         return self._wait(
             self._document,
             20,

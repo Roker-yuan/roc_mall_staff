@@ -229,6 +229,43 @@ def test_wrapped_report_filename_is_joined_without_using_update_time_column(tmp_
     assert list(entries.values()) == [task.prefix + "001.xlsx"]
 
 
+def test_visual_link_uses_existing_download_verification_and_copies_new_workbook(
+    tmp_path, monkeypatch
+):
+    from types import MethodType
+    from zipfile import ZipFile
+
+    from app.shop_sync.quick_accountant_macos import MacQuickAccountantWindow
+
+    monkeypatch.setattr("app.shop_sync.quick_accountant_visual.time.sleep", lambda _: None)
+    task = owner(tmp_path)
+    task.downloads = tmp_path / "Downloads"
+    task.downloads.mkdir()
+    task.destination = tmp_path / "report.xlsx"
+    task._activate = Mock()
+    task._save_dialog = lambda: None
+    task._save = MethodType(MacQuickAccountantWindow._save, task)
+    def original(_):  # Restore this method even if downloading fails.
+        return {}
+    task._download_candidates = original
+    visual = FixtureVisual(task)
+
+    def download(word, frame):
+        assert text_key(word.text) == text_key(task.prefix + "001.xlsx")
+        # Ignore an existing file for another shop, including the same date range.
+        (task.downloads / "主订单_付款2026-12-10至2026-12-10_其他店_001.xlsx").write_bytes(b"other")
+        with ZipFile(task.downloads / (task.prefix + "001.xlsx"), "w") as archive:
+            archive.writestr("xl/workbook.xml", "<workbook/>")
+
+    visual.click_word = download
+    result = VisualQuickAccountant(task, visual).export("FixtureSaved123")
+    assert result["status"] == "ok"
+    assert (
+        task.destination.read_bytes() == (task.downloads / (task.prefix + "001.xlsx")).read_bytes()
+    )
+    assert task._download_candidates is original
+
+
 def test_date_input_uses_ansi_key_events_and_rejects_other_input(monkeypatch):
     from app.shop_sync.macos_accessibility import MacAX
 

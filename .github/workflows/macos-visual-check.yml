@@ -1,0 +1,17 @@
+name: macos-visual-check
+on:
+  workflow_dispatch:
+jobs:
+  local-vision:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install local OCR test dependencies
+        working-directory: backend
+        run: python -m pip install -e '.[dev,macos-shop-sync]'
+      - name: Recognize synthetic Chinese controls with Apple Vision
+        working-directory: backend
+        run: python -m pytest tests/test_macos_visual.py -q

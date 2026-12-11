@@ -303,4 +303,4 @@ def test_real_apple_vision_reads_a_generated_image(tmp_path):
     frame = Frame(words, (0, 0, 900, 200))
     assert all(
         frame.find(label) is not None for label in ("主订单", "付款时间", "起始时间", "结束时间")
-    )
+    ), [(w.text, w.confidence, w.is_line) for w in words]  # Synthetic fixture only.

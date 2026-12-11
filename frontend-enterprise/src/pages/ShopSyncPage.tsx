@@ -75,7 +75,7 @@ const reportHint: Record<ReportSelection, string> = {
   [ShopReportKind.Products]: '单日报表自动下载。跨日需在生意参谋窗口选择日期并下载。',
   [ShopReportKind.Content]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
   [ShopReportKind.SitewideCostRatio]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
-  [ShopReportKind.QuickAccountantOrders]: '通过本机千牛客户端按付款时间采集，请先在千牛登录对应店铺。已保存导出密码时会自动验证。Mac 首次使用需在系统设置中允许 StaffDeck 辅助功能权限。',
+  [ShopReportKind.QuickAccountantOrders]: '通过本机千牛客户端自动采集。Mac 控件不可读取时自动切换画面识别，使用已保存的导出密码验证、下载并归档。首次需允许 StaffDeck 辅助功能和屏幕录制权限。',
   [ShopReportKind.JDShangzhiProducts]: '按 SKU 汇总成交明细，归档商智原始文件。请选择截至昨天的 1 天、7 天或 30 天。',
   [ShopReportKind.JDOrders]: '按北京时间的下单时间采集全部订单状态，归档京麦原始文件。加密文件使用京麦提供的密码打开。',
   [ShopReportKind.JDShangzhiProductsSPU]: '按商品汇总各规格的成交指标。请选择截至昨天的 1 天、7 天或 30 天。',

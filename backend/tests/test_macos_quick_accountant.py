@@ -398,6 +398,7 @@ def test_restores_minimized_window_on_failure(tmp_path, monkeypatch):
         task, "_open_quick_accountant", Mock(side_effect=QuickAccountantError("页面不可用"))
     )
     monkeypatch.setattr(task, "_frontmost", lambda: True)
+    monkeypatch.setattr(task, "_visual_export", Mock(side_effect=task._open_quick_accountant.side_effect))
     with pytest.raises(QuickAccountantError, match="页面不可用"):
         task.export()
     task.window.set.assert_called_once_with("AXMinimized", True)

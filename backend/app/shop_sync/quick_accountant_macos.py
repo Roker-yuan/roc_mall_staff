@@ -478,6 +478,10 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
 
         self._wait(saved, 60, "快计师报表未完成下载，请检查千牛保存窗口和下载目录权限后补跑")
 
+    def _visual_export(self, password):
+        from app.shop_sync.quick_accountant_visual import VisualQuickAccountant
+        return VisualQuickAccountant(self).export(password)
+
     def export(self, password=None):
         previous = self.driver.workspace.frontmostApplication()
         minimized = bool(self.window.get("AXMinimized", False))
@@ -485,8 +489,11 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
         try:
             self._activate()
             logger.info("Mac 千牛采集：打开快计师，任务 %s", self.request["runId"])
-            document = self._open_quick_accountant()
-            self._check_shop(document)
+            try:
+                document = self._open_quick_accountant()
+                self._check_shop(document)
+            except QuickAccountantError:
+                return self._visual_export(password)
             before = self._read_checkpoint()
             prompt = self._password_prompt(document)
             dialog = document.find(identifier="mono-background-download-modal")
@@ -500,7 +507,10 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
                 if dialog:
                     self._close_export_dialog(document, dialog)
                 logger.info("Mac 千牛采集：核对店铺和付款日期，任务 %s", self.request["runId"])
-                dialog = self._filter_orders(document)
+                try:
+                    dialog = self._filter_orders(document)
+                except QuickAccountantError:
+                    return self._visual_export(password)
                 document = self._wait(self._document, 10, "快计师页面已关闭，请补跑")
                 link = self._report_after(dialog, before) if before is not None else None
                 link = link or self._generate(document, dialog, password)

@@ -62,7 +62,7 @@ hiddenimports = (
 if sys.platform == "darwin":
     hiddenimports = hiddenimports + collect_submodules("objc") + [
         "AppKit", "Foundation", "PyObjCTools", "PyObjCTools.AppHelper", "WebKit", "Security",
-        "ApplicationServices", "HIServices", "CoreText", "Quartz", "Quartz.CoreGraphics",
+        "ApplicationServices", "HIServices", "CoreText", "Quartz", "Quartz.CoreGraphics", "Vision",
     ]
 
 if sys.platform == "win32":
@@ -104,6 +104,7 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "StaffDeck",
             "CFBundleDisplayName": "StaffDeck",
+            "NSScreenCaptureUsageDescription": "用于在本机识别并自动操作所选店铺的千牛窗口，完成报表采集。画面不上传。",
             # 可执行名保持 staffdeck（COLLECT/EXE 名 + build 脚本按此路径拷 runtime）
             "CFBundleExecutable": "staffdeck",
             "CFBundleShortVersionString": BUNDLE_VERSION,

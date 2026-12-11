@@ -66,7 +66,7 @@ fi
 # 每次打包都重新对齐 pyproject 约束。仅在 pyinstaller 缺失时安装会让旧
 # .venv 绕过 cryptography/OpenSSL 兼容修复，产出不可重现的发布包。
 DEPS="$(.venv/bin/python -c "import tomllib,pathlib; print(' '.join(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['dependencies']))")"
-MAC_DEPS=('pyinstaller>=6.6.0' 'certifi>=2024.2.2' 'pyobjc-framework-WebKit>=10.0' 'pyobjc-framework-Security>=10.0' 'pyobjc-framework-ApplicationServices>=10.0' 'pyobjc-framework-Quartz>=10.0' 'openpyxl>=3.1,<4' 'xlrd>=2,<3')
+MAC_DEPS=('pyinstaller>=6.6.0' 'certifi>=2024.2.2' 'pyobjc-framework-WebKit>=10.0' 'pyobjc-framework-Security>=10.0' 'pyobjc-framework-ApplicationServices>=10.0' 'pyobjc-framework-Quartz>=10.0' 'pyobjc-framework-Vision>=10.0' 'openpyxl>=3.1,<4' 'xlrd>=2,<3')
 if .venv/bin/python -m pip --version >/dev/null 2>&1; then
   .venv/bin/python -m pip install -U pip
   # DEPS 由 pyproject 的依赖数组生成，需要按 shell 参数拆分。

@@ -142,6 +142,7 @@ jobs:
           "$resources/runtime/bin/python3" "$resources/shop-sync-mcp/mcp_stdio.py" --help
           .venv/bin/python -m pip install pytest
           .venv/bin/python -m pytest tests/test_macos_quick_accountant.py -q
+          .venv/bin/python -m pytest tests/test_macos_visual.py -q
           .venv/bin/python -m pytest tests/test_report_storage.py tests/test_storage_migration.py -q
           .venv/bin/python -m pytest tests/test_shop_mcp.py -q
           .venv/bin/python -m pytest tests/test_shop_sync.py -k 'macos_douyin_reports or macos_quick_accountant or macos_export_password or jd_native_binding or native_qr_binding or native_electron_download_and_resume or native_marketing_downloads or native_pinduoduo_binding' -q

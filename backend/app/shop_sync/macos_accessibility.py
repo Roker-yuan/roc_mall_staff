@@ -19,6 +19,7 @@ def load_frameworks():
         import AppKit
         import ApplicationServices
         import Quartz
+        import Vision
     except ImportError as exc:
         raise QuickAccountantError("Mac 千牛采集组件缺失，请安装新版 StaffDeck") from exc
     for module, symbols in (
@@ -45,6 +46,7 @@ def load_frameworks():
             ),
         ),
         (AppKit, ("NSWorkspace",)),
+        (Vision, ("VNRecognizeTextRequest", "VNImageRequestHandler")),
     ):
         if not all(hasattr(module, symbol) for symbol in symbols):
             raise QuickAccountantError("Mac 千牛采集组件不完整，请安装新版 StaffDeck")
@@ -231,7 +233,7 @@ class MacAX:
         if not self.ax.AXIsProcessTrusted():
             raise QuickAccountantError(
                 "请在 macOS 系统设置 → 隐私与安全性 → 辅助功能中允许 StaffDeck，"
-                "然后重新打开 StaffDeck 并补跑。无需授权屏幕录制"
+                "然后重新打开 StaffDeck 并补跑。可视化兜底还需要首次授权屏幕录制"
             )
         self.workspace = self.kit.NSWorkspace.sharedWorkspace()
         self.application = None
@@ -363,6 +365,17 @@ class MacAX:
                     event, len(chunk.encode("utf-16-le")) // 2, chunk
                 )
                 self.quartz.CGEventPostToPid(self.application.processIdentifier(), event)
+
+    def type_date(self, text):
+        # Date widgets and remote/CEF input paths can reject Unicode packet events.
+        # Use actual ANSI key codes for this fixed, non-secret date alphabet.
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', text):
+            raise QuickAccountantError('付款日期格式无效，未输入')
+        codes = dict(zip('0123456789', (29,18,19,20,21,23,22,26,28,25)))
+        codes.update({'-':27, ' ':49, ':':41})
+        for character in text:
+            self.key(codes[character], shift=character == ':')
+            time.sleep(.025)
 
 
 def shop_in_window(title, shop):

@@ -8,7 +8,7 @@ import re
 import time
 from types import SimpleNamespace
 
-from app.shop_sync.macos_visual import VisualWindow, text_key
+from app.shop_sync.macos_visual import MIN_CONFIDENCE, VisualWindow, text_key
 from app.shop_sync.quick_accountant import QuickAccountantError
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,8 @@ class VisualQuickAccountant:
             cards = [
                 w
                 for w in frame.words
-                if w.confidence >= 0.9 and text_key(w.text).rstrip(".…") in ("快计师", "快计师财务")
+                if w.confidence >= MIN_CONFIDENCE
+                and text_key(w.text).rstrip(".…") in ("快计师", "快计师财务")
             ]
             captions = [w for w in cards if text_key(w.text).endswith((".", "…"))]
             if len(captions) == 1:
@@ -62,7 +63,7 @@ class VisualQuickAccountant:
                 cards = [
                     w
                     for w in frame.words
-                    if w.confidence >= 0.9 and text_key(w.text).rstrip(".…") == "快计师"
+                    if w.confidence >= MIN_CONFIDENCE and text_key(w.text).rstrip(".…") == "快计师"
                 ]
                 if len(cards) == 1:
                     self.visual.click_word(cards[0], frame)
@@ -143,7 +144,7 @@ class VisualQuickAccountant:
             (
                 word
                 for word in frame.words
-                if word.confidence >= 0.85
+                if word.confidence >= MIN_CONFIDENCE
                 and re.match(r"^(?:19|20)\d{2}[-/]\d{1,2}[-/]\d{1,2}", word.text)
                 and word.x > anchor.x
                 and abs(word.y - anchor.y) < 0.025
@@ -166,7 +167,7 @@ class VisualQuickAccountant:
         period = text_key(
             f"主订单_付款{self.owner.request['startDate']}至{self.owner.request['endDate']}_"
         )
-        lines = [word for word in frame.words if word.is_line and word.confidence >= 0.9]
+        lines = [word for word in frame.words if word.is_line and word.confidence >= MIN_CONFIDENCE]
         for word in lines:
             name = word.text
             if not text_key(name).startswith(period):
@@ -190,7 +191,7 @@ class VisualQuickAccountant:
                 name += last.text
             key = text_key(name)
             if (
-                word.confidence >= 0.9
+                word.confidence >= MIN_CONFIDENCE
                 and key.startswith(text_key(self.owner.prefix))
                 and key.endswith(".xlsx")
             ):

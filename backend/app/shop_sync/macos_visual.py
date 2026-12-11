@@ -21,6 +21,12 @@ def date_key(value):
     return re.sub(r"[-/:\s]", "", normalize("NFKC", value))
 
 
+# Apple Vision's accurate CPU recognizer reports 0.5 even for the exact synthetic
+# Chinese fixture on macOS. Keep its score unchanged; reliability comes from
+# exact task values, unique targets, and a fresh agreeing capture before input.
+MIN_CONFIDENCE = 0.5
+
+
 UI_PHRASES = (
     "数据导出二次验证",
     "请输入数据导出密码",
@@ -92,7 +98,9 @@ class Frame:
 
     def find(self, label):
         found = [
-            w for w in self.words if w.confidence >= 0.85 and text_key(w.text) == text_key(label)
+            w
+            for w in self.words
+            if w.confidence >= MIN_CONFIDENCE and text_key(w.text) == text_key(label)
         ]
         if len(found) > 1:
             raise QuickAccountantError(
@@ -107,7 +115,7 @@ class Frame:
             return value.removesuffix("开通企业功能").partition(":")[0]
 
         return any(
-            w.confidence >= 0.9
+            w.confidence >= MIN_CONFIDENCE
             and w.x * self.bounds[2] >= 100
             and 40 <= w.y * self.bounds[3] <= 240
             and header(w.text) == text_key(shop)
@@ -119,7 +127,7 @@ class Frame:
             (
                 w
                 for w in self.words
-                if w.confidence >= 0.85
+                if w.confidence >= MIN_CONFIDENCE
                 and abs((w.y + w.height / 2) - (field.y + field.height / 2)) < 0.025
                 and field.x - 0.015 <= w.x <= field.x + 0.14
             ),
@@ -137,6 +145,7 @@ def recognize(path: Path):
     request.setRecognitionLanguages_(["zh-Hans", "en-US"])
     request.setUsesLanguageCorrection_(False)
     request.setUsesCPUOnly_(True)
+    request.setMinimumTextHeight_(0.004)  # Small desktop labels on large/Retina displays.
     handler = Vision.VNImageRequestHandler.alloc().initWithURL_options_(
         NSURL.fileURLWithPath_(str(path)), {}
     )
@@ -322,7 +331,7 @@ class VisualWindow:
         matches = [
             candidate
             for candidate in current.words
-            if candidate.confidence >= 0.85
+            if candidate.confidence >= MIN_CONFIDENCE
             and text_key(candidate.text) == text_key(word.text)
             and abs(candidate.x - word.x) < 0.01
             and abs(candidate.y - word.y) < 0.01
@@ -331,7 +340,7 @@ class VisualWindow:
             raise QuickAccountantError("点击前千牛画面已变化，未使用旧位置操作")
         word, frame = matches[0], current
         _, bounds = self.window_info()
-        if bounds != frame.bounds or word.confidence < 0.85:
+        if bounds != frame.bounds or word.confidence < MIN_CONFIDENCE:
             raise QuickAccountantError("千牛画面已变化或识别不确定，未执行点击")
         x, y, width, height = bounds
         point = (x + (word.x + word.width / 2) * width, y + (word.y + word.height / 2) * height)

@@ -26,7 +26,8 @@ def test_shop_must_match_main_header_not_sidebar_or_report_filename():
         "测试店"
     )
     assert not Frame([word("测试店", y=0.6)], (0, 0, 1200, 800)).contains_shop("测试店")
-    assert not Frame([word("测试店", confidence=0.6)], (0, 0, 1200, 800)).contains_shop("测试店")
+    assert not Frame([word("测试店", confidence=0.4)], (0, 0, 1200, 800)).contains_shop("测试店")
+    assert Frame([word("测试店", confidence=0.5)], (0, 0, 1200, 800)).contains_shop("测试店")
 
 
 def test_date_receipts_are_scoped_to_their_field_and_normalize_slashes():

@@ -272,7 +272,7 @@ class VisualWindow:
         try:
             import Vision  # noqa: F401 - check the bundled local OCR bridge
         except ImportError as exc:
-            raise QuickAccountantError("Mac 可视化采集组件缺失，请更新 StaffDeck") from exc
+            raise QuickAccountantError("Mac 可视化采集组件缺失，请更新 ZHERON") from exc
         if not self.driver.quartz.CGPreflightScreenCaptureAccess():
             request = getattr(self.driver.quartz, "CGRequestScreenCaptureAccess", None)
             if request:
@@ -280,7 +280,7 @@ class VisualWindow:
             if not self.driver.quartz.CGPreflightScreenCaptureAccess():
                 raise QuickAccountantError(
                     "可视化自动采集需要首次授权：macOS 系统设置 → 隐私与安全性 → 屏幕与系统音频录制，"
-                    "允许 StaffDeck 后重启应用并补跑；授权后由程序自动操作千牛，无需手动导出"
+                    "允许 ZHERON 后重启应用并补跑；授权后由程序自动操作千牛，无需手动导出"
                 )
 
     def window_info(self):
@@ -319,7 +319,7 @@ class VisualWindow:
                 check=False,
             )
             if result.returncode or not path.is_file():
-                raise QuickAccountantError("无法读取千牛窗口画面，请检查 StaffDeck 屏幕录制权限")
+                raise QuickAccountantError("无法读取千牛窗口画面，请检查 ZHERON 屏幕录制权限")
             words = recognize(path)
             add_password_input(path, words, bounds)
         if self.window_info() != (number, bounds):

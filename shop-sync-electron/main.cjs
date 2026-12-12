@@ -37,7 +37,7 @@ function start() {
   app.setPath("userData", profile);
   app.on("window-all-closed", () => {});
   app.whenReady().then(main).then(() => app.exit(0), async () => {
-    await send({ status: "error", message: "内嵌浏览器初始化失败，请重启 StaffDeck 后重试" });
+    await send({ status: "error", message: "内嵌浏览器初始化失败，请重启 ZHERON 后重试" });
     app.exit(1);
   });
 }
@@ -159,7 +159,7 @@ function restrictNavigation(contents, preferences, download, isDownloadPopup = f
   });
 }
 
-function openWindow(profileSession, visible, title = "StaffDeck · 天猫店铺采集") {
+function openWindow(profileSession, visible, title = "ZHERON · 天猫店铺采集") {
   const window = new BaseWindow({ title, width: 1120, height: 820, show: visible });
   const preferences = { ...remotePreferences, session: profileSession };
   const view = new WebContentsView({ webPreferences: preferences });
@@ -902,13 +902,13 @@ async function exportReport(contents, config, request, downloads) {
     }
     return false;
   }, 75000);
-  if (!found) fail("等待平台生成报表超时，可从 StaffDeck 补跑");
+  if (!found) fail("等待平台生成报表超时，可从 ZHERON 补跑");
   return downloads.get(checkLogin);
 }
 
 async function downloadExternalReport(window, contents, request, downloads, portal) {
   const context = `${portal.title} · ${request.startDate} 至 ${request.endDate}`;
-  window.setTitle(`StaffDeck · ${context}`);
+  window.setTitle(`ZHERON · ${context}`);
   const reportUrl = new URL(portal.url);
   const origin = reportUrl.origin;
   const singleProductDay = request.kind === "product_ranking" && request.startDate === request.endDate;
@@ -954,7 +954,7 @@ async function downloadExternalReport(window, contents, request, downloads, port
     }
     return downloads.get(checkShop);
   }
-  window.setTitle(`StaffDeck · ${context} · 日期已核对，可点击下载`);
+  window.setTitle(`ZHERON · ${context} · 日期已核对，可点击下载`);
   downloads.expect();
   return downloads.get(async (target) => {
     await checkShop(target);
@@ -964,7 +964,7 @@ async function downloadExternalReport(window, contents, request, downloads, port
 
 async function downloadAlimamaReport(window, contents, request, reportUrl, downloads, checkShop, deadline) {
   if (!/^shoprun_[\da-f]+$/.test(request.runId || "")) fail("万相台导出缺少任务编号");
-  const report = { name: `StaffDeck_${request.runId.slice(8)}`, start: request.startDate, end: request.endDate };
+  const report = { name: `ZHERON_${request.runId.slice(8)}`, start: request.startDate, end: request.endDate };
   const command = (action, value) => dom(contents, "alimamaExport", action, value);
   const nativeClick = async (locatePoint) => {
     window.show();
@@ -1099,7 +1099,7 @@ async function runCommand(request, config, profileSession, verificationFile, pro
       }
       if (binding) return marker;
       const identity = matchedShopIdentity(marker, request, login ? () => {
-        if (!mismatched) window.setTitle("StaffDeck · 当前店铺不匹配，请退出后重新扫码");
+        if (!mismatched) window.setTitle("ZHERON · 当前店铺不匹配，请退出后重新扫码");
         mismatched = true;
       } : undefined);
       return identity ? marker : null;
@@ -1116,7 +1116,7 @@ async function runCommand(request, config, profileSession, verificationFile, pro
     }
     if (entering) {
       await profileSession.cookies.flushStore();
-      window.setTitle("StaffDeck · 千牛工作台");
+      window.setTitle("ZHERON · 千牛工作台");
       window.show();
       window.focus();
       leaveOpen = true;
@@ -1132,7 +1132,7 @@ async function runCommand(request, config, profileSession, verificationFile, pro
       const pendingUrl = verificationPage || (["orders", "refunds"].includes(pendingKind)
         ? config.reports?.[pendingKind]?.url : undefined);
       if (pendingUrl) {
-        window.setTitle("StaffDeck · 请在千牛页面完成安全验证");
+        window.setTitle("ZHERON · 请在千牛页面完成安全验证");
         await openPage(contents, pendingUrl);
         await pause(1200);
         if (!await waitFor(async () => {

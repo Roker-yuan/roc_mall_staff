@@ -557,7 +557,7 @@ def save_report_to_device(
     from app.api.desktop_updates import _local_request
 
     if not _local_request(request):
-        raise HTTPException(403, "请在本机 StaffDeck 保存报表")
+        raise HTTPException(403, "请在本机 ZHERON 保存报表")
     run = _get_run(db, user.tenant_id, run_id, platform)
     report = db.get(ShopReport, (run_id, kind))
     if not report:

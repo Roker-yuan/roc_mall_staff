@@ -15,8 +15,34 @@ on:
         default: all
         options: [all, macos]
 
+concurrency:
+  group: desktop-release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+  PLATFORMS: ${{ inputs.platforms || 'all' }}
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare release without Actions artifact storage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 packaging/release_assets.py prepare
+
   build:
+    needs: prepare
+    permissions:
+      contents: write
+    timeout-minutes: 45
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
@@ -72,8 +98,8 @@ jobs:
             echo "Missing macOS signing secret(s): ${missing[*]}" >&2
             exit 1
           fi
-          KEYCHAIN_PATH="$RUNNER_TEMP/staffdeck-signing.keychain-db"
-          P12_PATH="$RUNNER_TEMP/staffdeck-signing.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/zheron-signing.keychain-db"
+          P12_PATH="$RUNNER_TEMP/zheron-signing.p12"
           cleanup() {
             rm -f "$P12_PATH"
           }
@@ -87,7 +113,7 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
           curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
           security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN_PATH"
-          xcrun notarytool store-credentials staffdeck-notary \
+          xcrun notarytool store-credentials zheron-notary \
             --apple-id "$APPLE_ID" \
             --team-id "$APPLE_TEAM_ID" \
             --password "$APPLE_APP_PASSWORD" \
@@ -100,7 +126,7 @@ jobs:
             exit 1
           fi
           echo "MAC_SIGN_ID=$MAC_SIGN_ID" >> "$GITHUB_ENV"
-          echo "NOTARY_PROFILE=staffdeck-notary" >> "$GITHUB_ENV"
+          echo "NOTARY_PROFILE=zheron-notary" >> "$GITHUB_ENV"
           echo "NOTARY_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
 
       - name: Linux tools
@@ -135,10 +161,10 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: backend
         env:
-          STAFFDECK_TEST_ELECTRON: ${{ github.workspace }}/packaging/out/StaffDeck.app/Contents/Helpers/Electron.app/Contents/MacOS/Electron
+          STAFFDECK_TEST_ELECTRON: ${{ github.workspace }}/packaging/out/ZHERON.app/Contents/Helpers/Electron.app/Contents/MacOS/Electron
           STAFFDECK_TEST_EMBEDDED_ELECTRON: "1"
         run: |
-          resources="$GITHUB_WORKSPACE/packaging/out/StaffDeck.app/Contents/Resources"
+          resources="$GITHUB_WORKSPACE/packaging/out/ZHERON.app/Contents/Resources"
           "$resources/runtime/bin/python3" "$resources/shop-sync-mcp/mcp_stdio.py" --help
           .venv/bin/python -m pip install pytest
           .venv/bin/python -m pytest tests/test_macos_quick_accountant.py -q
@@ -157,21 +183,21 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          & 'packaging/out/staffdeck/runtime/python.exe' 'packaging/out/staffdeck/_internal/shop-sync-mcp/mcp_stdio.py' --help
+          & 'packaging/out/zheron/runtime/python.exe' 'packaging/out/zheron/_internal/shop-sync-mcp/mcp_stdio.py' --help
           if ($LASTEXITCODE -ne 0) { throw "Bundled MCP bridge failed to launch" }
-          $dataDir = Join-Path $env:RUNNER_TEMP "staffdeck-smoke"
+          $dataDir = Join-Path $env:RUNNER_TEMP "zheron-smoke"
           New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
           $env:ULTRARAG_PORT = "5178"
           $env:ULTRARAG_PORT_RANGE_START = "5178"
           $env:ULTRARAG_PORT_RANGE_END = "5178"
           $env:ULTRARAG_DATA_DIR = $dataDir
           $env:STAFFDECK_HEADLESS = "1"
-          $p = Start-Process -FilePath "packaging/out/staffdeck/staffdeck.exe" -PassThru
+          $p = Start-Process -FilePath "packaging/out/zheron/zheron.exe" -PassThru
           try {
             $health = $null
             for ($i = 0; $i -lt 90; $i++) {
               if ($p.HasExited) {
-                throw "staffdeck.exe exited early with code $($p.ExitCode)"
+                throw "zheron.exe exited early with code $($p.ExitCode)"
               }
               try {
                 $health = Invoke-RestMethod "http://127.0.0.1:5178/api/health" -TimeoutSec 2
@@ -192,9 +218,9 @@ jobs:
             if ($mcp.StatusCode -ne 401) { throw "Unexpected MCP auth response: $($mcp.StatusCode)" }
             Write-Host "windows smoke ok"
           } catch {
-            $log = Join-Path $dataDir "logs/staffdeck.log"
+            $log = Join-Path $dataDir "logs/zheron.log"
             if (Test-Path $log) {
-              Write-Host "::group::staffdeck.log"
+              Write-Host "::group::zheron.log"
               Get-Content $log -Tail 200
               Write-Host "::endgroup::"
             }
@@ -205,25 +231,19 @@ jobs:
             }
           }
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: staffdeck-${{ matrix.os }}
-          path: packaging/out/StaffDeck-*
+      - name: Upload verified installer directly to draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python packaging/release_assets.py upload
 
   release:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-      - uses: softprops/action-gh-release@v3
-        with:
-          files: artifacts/**/StaffDeck-*
-          fail_on_unmatched_files: true
-          prerelease: ${{ contains(github.ref_name, '-beta.') }}
-          generate_release_notes: true
-          body: ${{ contains(github.ref_name, '-beta.') && 'StaffDeck 内测版，提供 Windows x64、macOS Apple Silicon 和 macOS Intel 安装包。未配置平台签名证书时，Windows 安装包未签名，macOS 安装包使用临时签名。' || '' }}
+      - uses: actions/checkout@v7
+      - name: Publish only after every platform passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 packaging/release_assets.py finalize

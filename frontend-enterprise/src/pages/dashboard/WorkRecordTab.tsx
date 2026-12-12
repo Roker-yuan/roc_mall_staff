@@ -13,11 +13,11 @@ import IconCapClipboard from '../../assets/icons/cap-clipboard.svg?react';
 import IconCapBriefcase from '../../assets/icons/cap-briefcase.svg?react';
 import IconProfileAlarm from '../../assets/icons/profile-alarm.svg?react';
 import IconProfileCalendar from '../../assets/icons/profile-calendar.svg?react';
-import capabilityLogs from '../../assets/staffdeck/capabilityLogs.png';
-import capabilityTasks from '../../assets/staffdeck/capabilityTasks.png';
-import capabilityTools from '../../assets/staffdeck/capabilityTools.png';
-import StaffdeckIcon from '../../components/StaffdeckIcon';
-import { staffdeckDisplayText } from '../../employee';
+import capabilityLogs from '../../assets/zheron/capabilityLogs.png';
+import capabilityTasks from '../../assets/zheron/capabilityTasks.png';
+import capabilityTools from '../../assets/zheron/capabilityTools.png';
+import ProductIcon from '../../components/ProductIcon';
+import { productDisplayText } from '../../employee';
 import type {
   AgentProfileRead,
   AgentWorkRecordEventRead,
@@ -105,7 +105,7 @@ export default function WorkRecordTab({
       title: '知识库',
       tone: 'knowledge',
       count: activeKnowledge.length,
-      body: activeKnowledge.slice(0, 3).map((item) => staffdeckDisplayText(item.name)).join(' / ') || '暂无知识库',
+      body: activeKnowledge.slice(0, 3).map((item) => productDisplayText(item.name)).join(' / ') || '暂无知识库',
       icon: <IconCapFolder className={capabilityGlyphClass} />,
       dark: false,
     },
@@ -114,7 +114,7 @@ export default function WorkRecordTab({
       title: '技能',
       tone: 'skill',
       count: activeGeneralSkills.length,
-      body: activeGeneralSkills.slice(0, 3).map((item) => staffdeckDisplayText(item.name)).join(' / ') || '暂无启用技能',
+      body: activeGeneralSkills.slice(0, 3).map((item) => productDisplayText(item.name)).join(' / ') || '暂无启用技能',
       icon: <IconCapMagicWand className={capabilityGlyphClass} />,
       dark: false,
     },
@@ -123,7 +123,7 @@ export default function WorkRecordTab({
       title: 'SOP',
       tone: 'sop',
       count: activeSkills.length,
-      body: activeSkills.slice(0, 3).map((item) => staffdeckDisplayText(item.name)).join(' / ') || '暂无启用 SOP',
+      body: activeSkills.slice(0, 3).map((item) => productDisplayText(item.name)).join(' / ') || '暂无启用 SOP',
       icon: <IconCapClipboard className={capabilityGlyphClass} />,
       dark: false,
     },
@@ -132,7 +132,7 @@ export default function WorkRecordTab({
       title: '工具',
       tone: 'tools',
       count: activeTools.length,
-      body: activeTools.slice(0, 3).map((item) => staffdeckDisplayText(item.display_name || item.name)).join(' / ') || '暂无启用工具',
+      body: activeTools.slice(0, 3).map((item) => productDisplayText(item.display_name || item.name)).join(' / ') || '暂无启用工具',
       icon: <IconCapBriefcase className={capabilityGlyphClass} />,
       dark: true,
       illustration: capabilityTools,
@@ -142,7 +142,7 @@ export default function WorkRecordTab({
       title: '定时任务',
       tone: 'tasks',
       count: activeScheduledTasks.length,
-      body: activeScheduledTasks.slice(0, 2).map((item) => staffdeckDisplayText(item.title)).join(' / ') || '暂无启用定时任务',
+      body: activeScheduledTasks.slice(0, 2).map((item) => productDisplayText(item.title)).join(' / ') || '暂无启用定时任务',
       icon: <IconProfileAlarm className={capabilityGlyphClass} />,
       dark: true,
       illustration: capabilityTasks,
@@ -152,7 +152,7 @@ export default function WorkRecordTab({
       title: '对话日志',
       tone: 'logs',
       count: replyStats.total,
-      body: staffdeckDisplayText(employeeSessions[0]?.summary || employeeSessions[0]?.last_agent_question || '暂无对话任务'),
+      body: productDisplayText(employeeSessions[0]?.summary || employeeSessions[0]?.last_agent_question || '暂无对话任务'),
       icon: <IconProfileCalendar className={capabilityGlyphClass} />,
       dark: true,
       illustration: capabilityLogs,
@@ -189,7 +189,7 @@ export default function WorkRecordTab({
                     <span className="absolute top-[-8px] left-1/2 size-0 -translate-x-1/2 border-x-6 border-b-8 border-x-transparent border-b-[#f6f6f6] in-data-[theme=dark]:border-b-[#2b2d33]" />
                     <span className="truncate text-[10px] leading-none text-[#757f9c]">{item.kind}</span>
                     <span className="truncate text-[12px] leading-none text-[#464c5e] in-data-[theme=dark]:text-[#c9cede]">
-                      {staffdeckDisplayText(item.title)}
+                      {productDisplayText(item.title)}
                     </span>
                   </div>
                 </div>
@@ -361,7 +361,7 @@ function ActivityTimeline({ events }: ActivityTimelineProps) {
       grouped[track.key] = collect(
         events
           .filter((item) => item.kind === track.key)
-          .map((item) => ({ value: item.timestamp, name: staffdeckDisplayText(item.label) })),
+          .map((item) => ({ value: item.timestamp, name: productDisplayText(item.label) })),
       );
       return grouped;
     }, {});
@@ -1098,7 +1098,7 @@ function buildDayActivities(events: AgentWorkRecordEventRead[]): Record<string, 
           : item.kind === 'skill'
             ? '新增技能 '
             : '';
-    push(item, `${prefix}${staffdeckDisplayText(item.label)}`);
+    push(item, `${prefix}${productDisplayText(item.label)}`);
   });
 
   return map;
@@ -1128,7 +1128,7 @@ function growthTimeline(
         ? `本地版本从 ${item.branch_base_version || item.version} 进化到 ${item.branch_head_version || item.version}`
         : `新增 ${item.version} 版业务流程`,
       timestamp: stableGrowthTimestamp(item),
-      icon: <StaffdeckIcon name="filter" />,
+      icon: <ProductIcon name="filter" />,
       tone: 'mint',
     });
   });
@@ -1141,7 +1141,7 @@ function growthTimeline(
       title: item.name,
       description: upgraded ? '技能说明、权限或运行配置有更新' : `新增 ${item.slug} 通用能力`,
       timestamp: stableGrowthTimestamp(item),
-      icon: <StaffdeckIcon name="spark" />,
+      icon: <ProductIcon name="spark" />,
       tone: 'teal',
     });
   });
@@ -1153,7 +1153,7 @@ function growthTimeline(
       title: item.display_name || item.name,
       description: `${item.bucket || '工具'} · ${item.tool_type.toUpperCase()} 调用能力`,
       timestamp: stableGrowthTimestamp(item),
-      icon: <StaffdeckIcon name="tool" />,
+      icon: <ProductIcon name="tool" />,
       tone: 'green',
     });
   });

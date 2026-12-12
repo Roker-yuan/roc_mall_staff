@@ -66,7 +66,7 @@ def _windows_directory():
         options = c.c_uint32()
         check(call(dialog, 10, (c.POINTER(c.c_uint32),), c.byref(options)))
         check(call(dialog, 9, (c.c_uint32,), options.value | 0x20 | 0x40 | 0x800))
-        check(call(dialog, 17, (c.c_wchar_p,), "选择 StaffDeck 报表存储位置"))
+        check(call(dialog, 17, (c.c_wchar_p,), "选择 ZHERON 报表存储位置"))
         result = call(dialog, 3, (c.c_void_p,), None)
         if result & 0xFFFFFFFF == 0x800704C7:  # User cancelled; do not change settings.
             return None
@@ -98,7 +98,7 @@ def _macos_directory():
     def choose():
         try:
             panel = AppKit.NSOpenPanel.openPanel()
-            panel.setTitle_("选择 StaffDeck 报表存储位置")
+            panel.setTitle_("选择 ZHERON 报表存储位置")
             panel.setCanChooseDirectories_(True)
             panel.setCanChooseFiles_(False)
             panel.setAllowsMultipleSelection_(False)

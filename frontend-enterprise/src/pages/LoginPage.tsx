@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { api, TENANT_ID } from '../api/client';
 import { setEnterpriseAuthSession, type EnterpriseAuthSession } from '../auth';
 import BrandLogo from '../components/BrandLogo';
-import loginVisual from '../assets/staffdeck/qeshine-login.png';
+import { PRODUCT_NAME, PRODUCT_SUBTITLE } from '../brand';
+import loginVisual from '../assets/zheron/login-visual.png';
 import IconFieldEye from '../assets/icons/field-eye.svg?react';
 import IconFieldEyeOn from '../assets/icons/field-eye-on.svg?react';
 
@@ -52,15 +53,15 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
   return (
     <div className="flex min-h-dvh flex-col bg-white text-[#182338]">
       <header className="flex h-20 shrink-0 items-center px-6 sm:px-10 lg:px-12">
-        <BrandLogo markSize={28} name="QESHINE" />
+        <BrandLogo markSize={36} />
       </header>
       <main className="mx-auto grid w-full max-w-[1440px] flex-1 items-center gap-10 px-6 pb-10 sm:px-10 lg:grid-cols-[1.25fr_1fr] lg:gap-16 lg:px-12">
         <div aria-hidden="true" className="hidden h-[min(76dvh,740px)] min-h-[420px] items-center justify-center overflow-hidden rounded-[28px] bg-[#f2f6fd] lg:flex">
           <img src={loginVisual} alt="" className="h-full w-full object-contain mix-blend-multiply" draggable={false} />
         </div>
         <section aria-labelledby="login-heading" className="mx-auto w-full max-w-[360px] py-8 lg:py-12">
-          <h1 id="login-heading" className="text-[38px] font-semibold leading-tight tracking-[-1.2px] text-[#172846]">QESHINE</h1>
-          <p className="mt-3 text-base text-[#6f7d93]">数字员工运营平台</p>
+          <h1 id="login-heading" className="text-[38px] font-semibold leading-tight tracking-[-1.2px] text-[#153c3b]">{PRODUCT_NAME}</h1>
+          <p className="mt-3 text-base text-[#6f7d93]">{PRODUCT_SUBTITLE}</p>
           <form className="mt-10 space-y-6" onSubmit={event => { event.preventDefault(); void login(); }}>
             <div className="space-y-2">
               <label htmlFor="login-account" className="block text-sm font-medium">账号</label>

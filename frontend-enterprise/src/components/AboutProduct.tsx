@@ -3,6 +3,7 @@ import { Download, ExternalLink, RefreshCw } from 'lucide-react';
 
 import { api, ApiError } from '@/api/client';
 import BrandLogo, { type BrandLogoProps } from '@/components/BrandLogo';
+import { PRODUCT_NAME, PRODUCT_SUBTITLE } from '@/brand';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
@@ -43,7 +44,7 @@ function actionError(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
 }
 
-export default function AboutStaffDeck({ markOnly, wordmarkClassName }: Pick<BrandLogoProps, 'markOnly' | 'wordmarkClassName'>) {
+export default function AboutProduct({ markOnly, wordmarkClassName }: Pick<BrandLogoProps, 'markOnly' | 'wordmarkClassName'>) {
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<ProductInfo | null>(null);
   const [job, setJob] = useState<UpdateDownload | null>(null);
@@ -159,8 +160,8 @@ export default function AboutStaffDeck({ markOnly, wordmarkClassName }: Pick<Bra
       <DialogTrigger asChild>
         <button
           type="button"
-          title="关于 StaffDeck 和更新"
-          aria-label="关于 StaffDeck 和更新"
+          title="关于 ZHERON 和更新"
+          aria-label="关于 ZHERON 和更新"
           className={cn(
             'flex min-w-0 items-center justify-center rounded-lg transition-colors hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring',
             markOnly && 'p-[10px]',
@@ -173,8 +174,8 @@ export default function AboutStaffDeck({ markOnly, wordmarkClassName }: Pick<Bra
         <DialogHeader className="flex-row items-center gap-3 px-6 pt-6 pb-4 pr-12">
           <BrandLogo markOnly markSize={38} />
           <div className="space-y-1.5">
-            <DialogTitle className="text-lg font-semibold">StaffDeck</DialogTitle>
-            <DialogDescription>数字员工运营台</DialogDescription>
+            <DialogTitle className="text-lg font-semibold">{PRODUCT_NAME}</DialogTitle>
+            <DialogDescription>{PRODUCT_SUBTITLE}</DialogDescription>
           </div>
         </DialogHeader>
 
@@ -210,7 +211,7 @@ export default function AboutStaffDeck({ markOnly, wordmarkClassName }: Pick<Bra
             {checking && <p>正在检查更新…</p>}
             {!checking && info?.message && <p>{info.edition === 'development' ? '开发版随本地代码更新，安装版支持在线更新。' : info.message}</p>}
             {!checking && latest && !latest.update_available && <p>当前版本无需更新。</p>}
-            {!checking && latest?.update_available && !info?.can_update && <p>请在 StaffDeck 桌面端使用管理员账号更新。</p>}
+            {!checking && latest?.update_available && !info?.can_update && <p>请在 ZHERON 桌面端使用管理员账号更新。</p>}
             {downloading && (
               <div className="space-y-2">
                 <p className="flex justify-between gap-3"><span>正在下载并校验更新包…</span><span className="tabular-nums">{percent}%</span></p>
@@ -218,7 +219,7 @@ export default function AboutStaffDeck({ markOnly, wordmarkClassName }: Pick<Bra
               </div>
             )}
             {ready && !opened && <p>更新包已通过校验，可以安装。</p>}
-            {opened && ready && <p>{mac ? '安装包已打开，请退出 StaffDeck，然后在 Finder 中替换应用。' : '安装程序已打开，请按提示完成更新。'}</p>}
+            {opened && ready && <p>{mac ? '安装包已打开，请退出 ZHERON，然后在 Finder 中替换应用。' : '安装程序已打开，请按提示完成更新。'}</p>}
             {job?.status === 'failed' && job.version === latest?.version && <p className="text-destructive">{job.message}</p>}
             {error && error !== job?.message && <p className="text-destructive">{error}</p>}
           </div>

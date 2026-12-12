@@ -11,9 +11,9 @@ from app import desktop_release as releases
 from app.api import desktop_updates as updates
 from app.db.models import User
 
-WINDOWS = "StaffDeck-ShopSync-windows-x64-setup.exe"
-MAC = "StaffDeck-macos-arm64.dmg"
-INSTALLER = b"StaffDeck installer"
+WINDOWS = "ZHERON-ShopSync-windows-x64-setup.exe"
+MAC = "ZHERON-macos-arm64.dmg"
+INSTALLER = b"ZHERON installer"
 
 
 def github_release(tag, name=WINDOWS, *, draft=False, digest=True):
@@ -45,14 +45,14 @@ def test_find_latest_compatible_release(monkeypatch):
         monkeypatch.setattr(releases.httpx, "get", client.get)
         assert releases.latest_release(WINDOWS).tag == "v0.1.9-beta.10"
         assert releases.latest_release(MAC).tag == "v0.1.9-beta.11"
-        assert releases.latest_release("StaffDeck-windows-x64-setup.exe") is None
+        assert releases.latest_release("ZHERON-windows-x64-setup.exe") is None
 
     monkeypatch.setattr(releases.platform, "machine", lambda: "arm64")
     build = releases.DesktopBuild("0.1.8-local.20261206", "macos")
     assert build.asset_name == MAC
     assert build.version_key < releases.Version("v0.1.9-beta.10")
     monkeypatch.setattr(releases.platform, "machine", lambda: "x86_64")
-    assert build.asset_name == "StaffDeck-macos-x86_64.dmg"
+    assert build.asset_name == "ZHERON-macos-x86_64.dmg"
 
 
 @pytest.mark.parametrize("content", [INSTALLER, b"x" * len(INSTALLER)])
@@ -218,3 +218,12 @@ def test_turning_off_auto_download_during_check_prevents_download(monkeypatch, t
     monkeypatch.setattr(updates, "latest_release", latest)
     monkeypatch.setattr(updates, "_begin_download", lambda *args: pytest.fail("Consent has been withdrawn"))
     updates._auto_update_once()
+
+
+def test_rebrand_accepts_previous_release_asset(monkeypatch):
+    data = [github_release("v0.1.9-beta.17", "StaffDeck-ShopSync-windows-x64-setup.exe")]
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=data))) as client:
+        monkeypatch.setattr(releases.httpx, "get", client.get)
+        asset = releases.latest_release(WINDOWS)
+        assert asset is not None
+        assert asset.name == "StaffDeck-ShopSync-windows-x64-setup.exe"

@@ -16,7 +16,7 @@ import AppHeader from '../../components/AppHeader';
 import EmployeeAvatar from '../../components/EmployeeAvatar';
 import EmployeeAvatarEditor from '../../components/EmployeeAvatarEditor';
 import EmployeeProfileEditor from '../../components/EmployeeProfileEditor';
-import StaffdeckIcon from '../../components/StaffdeckIcon';
+import ProductIcon from '../../components/ProductIcon';
 import ScheduledTasksTab from './ScheduledTasksTab';
 import MemoriesTab from './MemoriesTab';
 import ConversationLogsTab from './ConversationLogsTab';
@@ -30,7 +30,7 @@ import {
   employeeDisplayName,
   employeeProfile,
   preferredEmployeeAgent,
-  staffdeckDisplayText,
+  productDisplayText,
 } from '../../employee';
 import type {
   AgentProfileRead,
@@ -216,16 +216,16 @@ export default function DashboardPage({
           </div>
         </section>
         <div className="org-dashboard-grid">
-          <DashboardStat title="SOP" value={skills.length} icon={<StaffdeckIcon name="filter" />} />
-          <DashboardStat title="技能" value={generalSkills.length} icon={<StaffdeckIcon name="spark" />} />
-          <DashboardStat title="知识库" value={visibleKnowledgeBases.length} icon={<StaffdeckIcon name="file" />} />
-          <DashboardStat title="可用工具" value={tools.filter((item) => item.enabled).length} icon={<StaffdeckIcon name="tool" />} />
-          <DashboardStat title="SOP 调用" value={totalCalls} icon={<StaffdeckIcon name="chat" />} />
-          <DashboardStat title="好评" value={positiveFeedback || feedbackSummary?.up_count || 0} icon={<StaffdeckIcon name="chat" />} />
-          <DashboardStat title="差评" value={negativeFeedback || feedbackSummary?.down_count || 0} icon={<StaffdeckIcon name="chat" />} />
+          <DashboardStat title="SOP" value={skills.length} icon={<ProductIcon name="filter" />} />
+          <DashboardStat title="技能" value={generalSkills.length} icon={<ProductIcon name="spark" />} />
+          <DashboardStat title="知识库" value={visibleKnowledgeBases.length} icon={<ProductIcon name="file" />} />
+          <DashboardStat title="可用工具" value={tools.filter((item) => item.enabled).length} icon={<ProductIcon name="tool" />} />
+          <DashboardStat title="SOP 调用" value={totalCalls} icon={<ProductIcon name="chat" />} />
+          <DashboardStat title="好评" value={positiveFeedback || feedbackSummary?.up_count || 0} icon={<ProductIcon name="chat" />} />
+          <DashboardStat title="差评" value={negativeFeedback || feedbackSummary?.down_count || 0} icon={<ProductIcon name="chat" />} />
           <div className="org-dashboard-card">
             <div className="ui-card-body p-[24px]">
-              <span className="org-dashboard-icon"><StaffdeckIcon name="model" /></span>
+              <span className="org-dashboard-icon"><ProductIcon name="model" /></span>
               <span className="text-[13px] text-muted-foreground">默认模型</span>
               <span className="text-[15px] text-foreground">{defaultModel ? `${defaultModel.name} / ${defaultModel.model}` : '未配置'}</span>
             </div>
@@ -254,7 +254,7 @@ export default function DashboardPage({
     ? selectedAgent.metadata.system_prompt_summary
     : '';
   const systemSummary = compactSummary(
-    staffdeckDisplayText(selectedAgent.persona_prompt || systemPromptSummary || selectedAgent.description || `${employee.roleName}，负责接收任务、调用知识库、执行 SOP 并沉淀对话质量反馈。`),
+    productDisplayText(selectedAgent.persona_prompt || systemPromptSummary || selectedAgent.description || `${employee.roleName}，负责接收任务、调用知识库、执行 SOP 并沉淀对话质量反馈。`),
     132,
   );
 

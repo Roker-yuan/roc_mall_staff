@@ -154,7 +154,7 @@ def resolve_or_provision_user(
     display_name: str | None = None,
     account_scope: str = "",
 ) -> User:
-    """按 (tenant, channel, scope, external_id) 解析 StaffDeck 用户，不存在则开通懒建账号。"""
+    """按 (tenant, channel, scope, external_id) 解析 ZHERON 用户，不存在则开通懒建账号。"""
     identity = find_channel_identity(db, tenant_id, channel, external_id, account_scope)
     if not identity and external_id.startswith("group:"):
         # 兼容 PR 早期数据:group_{scope}_{chatid} → group:{chatid}
@@ -345,7 +345,7 @@ def migrate_scope_for_binding(
         )
         if conflict and conflict.id != row.id and conflict.staffdeck_user_id != row.staffdeck_user_id:
             raise IdentityScopeConflict(
-                "目标企业中该渠道身份已关联其他 StaffDeck 用户: "
+                "目标企业中该渠道身份已关联其他 ZHERON 用户: "
                 f"external_user_id={new_external_id}"
             )
         migration_rows.append((row, new_external_id, conflict))

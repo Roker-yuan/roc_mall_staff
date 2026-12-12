@@ -73,9 +73,9 @@ const reportHint: Record<ReportSelection, string> = {
   [ShopReportKind.DouyinAllianceOrders]: '按付款时间从精选联盟订单明细导出。',
   [ShopReportKind.DouyinLeaderData]: '从精选联盟「团长服务费」导出，按付款时间筛选。',
   [ShopReportKind.Products]: '单日报表自动下载。跨日需在生意参谋窗口选择日期并下载。',
-  [ShopReportKind.Content]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
-  [ShopReportKind.SitewideCostRatio]: '万相台生成报表后，StaffDeck 会自动归档原始文件。',
-  [ShopReportKind.QuickAccountantOrders]: '通过本机千牛客户端自动采集。Mac 控件不可读取时自动切换画面识别，使用已保存的导出密码验证、下载并归档。首次需允许 StaffDeck 辅助功能和屏幕录制权限。',
+  [ShopReportKind.Content]: '万相台生成报表后，ZHERON 会自动归档原始文件。',
+  [ShopReportKind.SitewideCostRatio]: '万相台生成报表后，ZHERON 会自动归档原始文件。',
+  [ShopReportKind.QuickAccountantOrders]: '通过本机千牛客户端自动采集。Mac 控件不可读取时自动切换画面识别，使用已保存的导出密码验证、下载并归档。首次需允许 ZHERON 辅助功能和屏幕录制权限。',
   [ShopReportKind.JDShangzhiProducts]: '按 SKU 汇总成交明细，归档商智原始文件。请选择截至昨天的 1 天、7 天或 30 天。',
   [ShopReportKind.JDOrders]: '按北京时间的下单时间采集全部订单状态，归档京麦原始文件。加密文件使用京麦提供的密码打开。',
   [ShopReportKind.JDShangzhiProductsSPU]: '按商品汇总各规格的成交指标。请选择截至昨天的 1 天、7 天或 30 天。',
@@ -553,8 +553,8 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
                 {task.status === ShopRunState.WaitingExportPassword && <p className="text-xs leading-relaxed text-muted-foreground">请在快计师弹窗输入导出密码并确认。</p>}
                 {task.status === ShopRunState.WaitingPlatformDownload && (
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    {pinduoduo ? '请在拼多多窗口核对店铺、报表类型和日期，下载后 StaffDeck 会归档原文件。'
-                      : '请在抖店窗口完成下载验证，StaffDeck 会继续下载并归档。'}
+                    {pinduoduo ? '请在拼多多窗口核对店铺、报表类型和日期，下载后 ZHERON 会归档原文件。'
+                      : '请在抖店窗口完成下载验证，ZHERON 会继续下载并归档。'}
                   </p>
                 )}
                 {task.status === ShopRunState.WaitingLogin && <p className="text-xs leading-relaxed text-muted-foreground">用店铺上方的「重新登录并补跑」继续原任务。</p>}

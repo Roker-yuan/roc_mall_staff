@@ -2,11 +2,11 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP="${1:-$REPO/packaging/out/StaffDeck.app}"
+APP="${1:-$REPO/packaging/out/ZHERON.app}"
 APP="$(cd "$APP" && pwd)"
-EXECUTABLE="$APP/Contents/MacOS/staffdeck"
+EXECUTABLE="$APP/Contents/MacOS/zheron"
 PORT="${STAFFDECK_SMOKE_PORT:-}"
-DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/staffdeck-macos-smoke.XXXXXX")"
+DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/zheron-macos-smoke.XXXXXX")"
 LAUNCHER_LOG="$DATA_DIR/launcher.log"
 HEALTH_RESPONSE="$DATA_DIR/health.json"
 PID=""
@@ -26,7 +26,7 @@ dump_logs() {
 
 cleanup() {
   local app_pid
-  app_pid="$(sed -nE 's/.*Runtime started .* pid=([0-9]+)$/\1/p' "$DATA_DIR/logs/staffdeck.log" 2>/dev/null | head -n 1 || true)"
+  app_pid="$(sed -nE 's/.*Runtime started .* pid=([0-9]+)$/\1/p' "$DATA_DIR/logs/zheron.log" 2>/dev/null | head -n 1 || true)"
   if [ -n "$app_pid" ] && ps -p "$app_pid" -o command= | grep -Fq -- "$EXECUTABLE"; then
     kill "$app_pid" 2>/dev/null || true
   fi
@@ -73,12 +73,12 @@ for _ in $(seq 1 90); do
   if curl --fail --silent --show-error \
     "http://127.0.0.1:$PORT/api/health" >"$HEALTH_RESPONSE" 2>/dev/null; then
     if grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$HEALTH_RESPONSE" &&
-       grep -q 'macOS desktop window loaded StaffDeck' "$DATA_DIR/logs/staffdeck.log" &&
-       grep -q 'Packaged collector probe passed: douyin' "$DATA_DIR/logs/staffdeck.log" &&
-       grep -q 'Packaged collector probe passed: jd' "$DATA_DIR/logs/staffdeck.log" &&
-       grep -q 'Packaged collector probe passed: pinduoduo' "$DATA_DIR/logs/staffdeck.log" &&
-       grep -q 'Packaged collector probe passed: tmall' "$DATA_DIR/logs/staffdeck.log" &&
-       grep -q 'Packaged native Qianniu frameworks probe passed' "$DATA_DIR/logs/staffdeck.log"; then
+       grep -q 'macOS desktop window loaded ZHERON' "$DATA_DIR/logs/zheron.log" &&
+       grep -q 'Packaged collector probe passed: douyin' "$DATA_DIR/logs/zheron.log" &&
+       grep -q 'Packaged collector probe passed: jd' "$DATA_DIR/logs/zheron.log" &&
+       grep -q 'Packaged collector probe passed: pinduoduo' "$DATA_DIR/logs/zheron.log" &&
+       grep -q 'Packaged collector probe passed: tmall' "$DATA_DIR/logs/zheron.log" &&
+       grep -q 'Packaged native Qianniu frameworks probe passed' "$DATA_DIR/logs/zheron.log"; then
       echo "OK: The native macOS window is healthy and all bundled collectors rendered a page ($(uname -m))"
       exit 0
     fi

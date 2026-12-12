@@ -65,7 +65,7 @@ export default function TmallShopSettings({ shop, disabled = false, onBusyChange
           <Button type="submit" disabled={disabled || saving || configured === null || !password}>{saving ? '保存中…' : '保存导出设置'}</Button>
         </div>
       </form>
-      <p className="rounded-lg bg-primary/5 p-3 text-xs leading-5 text-muted-foreground">请先在千牛客户端登录这家店铺并确认已授权快计师。Mac 首次采集需在系统设置 → 隐私与安全性 → 辅助功能中允许 StaffDeck，然后重新打开应用。</p>
+      <p className="rounded-lg bg-primary/5 p-3 text-xs leading-5 text-muted-foreground">请先在千牛客户端登录这家店铺并确认已授权快计师。Mac 首次采集需在系统设置 → 隐私与安全性 → 辅助功能中允许 ZHERON，然后重新打开应用。</p>
       {disabled && <p className="text-xs text-muted-foreground">当前有登录或采集任务，请等待结束后修改设置。</p>}
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {notice && <p role="status" className="text-primary">{notice}</p>}

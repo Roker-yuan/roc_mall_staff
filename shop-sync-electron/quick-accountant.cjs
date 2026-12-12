@@ -94,13 +94,13 @@ async function exportQuickAccountant(request, session, progress, tools) {
     fail("缺少快计师任务的店铺身份或导出记录路径");
   }
 
-  const { window, contents, preferences } = openWindow(session, false, "StaffDeck · 快计师订单报表");
+  const { window, contents, preferences } = openWindow(session, false, "ZHERON · 快计师订单报表");
   let selectedUrl;
   const downloads = beginDownload(session, contents, request, [], (item) =>
     /\.xlsx$/i.test(item.getFilename()) && item.getURLChain().includes(selectedUrl));
   restrictNavigation(contents, preferences, downloads, false, allowUrl);
   const show = (title) => {
-    window.setTitle(`StaffDeck · ${title}`);
+    window.setTitle(`ZHERON · ${title}`);
     window.show();
     window.focus();
   };

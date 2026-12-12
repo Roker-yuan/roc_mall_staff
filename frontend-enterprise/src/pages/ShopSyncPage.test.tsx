@@ -46,7 +46,7 @@ describe('ShopSyncPage', () => {
       status: 'succeeded', report_kind: 'quick_accountant_orders', reports: [{ kind: 'quick_accountant_orders', row_count: 0, extension: '.xlsx' }] };
     mockShopGet(path => Promise.resolve(path === '/api/desktop-storage' ? { can_save_locally: true }
       : path.includes('/connections') ? [shop] : path.includes('/runs/history') ? history([run]) : null));
-    vi.mocked(api.post).mockResolvedValue({ path: 'D:\\StaffDeck\\downloads\\report.xlsx' });
+    vi.mocked(api.post).mockResolvedValue({ path: 'D:\\ZHERON\\downloads\\report.xlsx' });
     render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
     await userEvent.click(await screen.findByRole('button', { name: '下载快计师订单报表' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/enterprise/shop-sync/runs/stored-run/reports/quick_accountant_orders/save?tenant_id=tenant'));
@@ -83,7 +83,7 @@ describe('ShopSyncPage', () => {
     await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('option', { name: '快计师订单报表' }));
     await waitFor(() => expect((screen.getByRole('button', { name: '采集所选报表' }) as HTMLButtonElement).disabled).toBe(disabled));
-    if (!disabled) expect(screen.getByText(/通过本机千牛客户端按付款时间采集/)).toBeTruthy();
+    if (!disabled) expect(screen.getByText(/通过本机千牛客户端自动采集/)).toBeTruthy();
   });
 
   it('binds JD and Pinduoduo independently while preserving the Tmall date selection', async () => {

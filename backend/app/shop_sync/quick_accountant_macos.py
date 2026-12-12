@@ -23,7 +23,7 @@ def export_orders(request, waiting_for_password, password=None):
     try:
         from Foundation import NSAutoreleasePool
     except ImportError as exc:
-        raise QuickAccountantError("Mac 千牛采集组件缺失，请安装新版 StaffDeck") from exc
+        raise QuickAccountantError("Mac 千牛采集组件缺失，请安装新版 ZHERON") from exc
     pool = NSAutoreleasePool.alloc().init()
     try:
         return MacQuickAccountantWindow(request, waiting_for_password).export(password)

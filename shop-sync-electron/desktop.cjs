@@ -6,10 +6,10 @@ const path = require("node:path");
 const { setTimeout: pause } = require("node:timers/promises");
 
 const [backend, dataDir, entry] = process.argv.slice(2, 5);
-const title = "StaffDeck 数字员工运营台";
+const title = "知鹭 ZHERON · 数字员工工作台";
 const userData = path.join(dataDir, "desktop-shell");
 mkdirSync(userData, { recursive: true });
-app.setName("StaffDeck");
+app.setName("ZHERON");
 app.setAppUserModelId(entry === "/enterprise/shop-sync" ? "ai.staffdeck.shopsync" : "ai.staffdeck.desktop");
 app.setPath("userData", userData);
 
@@ -52,7 +52,7 @@ function run() {
   function reportStartupError() {
     if (backendError || quitting) return;
     backendError = true;
-    dialog.showErrorBox(title, `无法启动本地服务。请查看日志：${path.join(dataDir, "logs", "staffdeck.log")}`);
+    dialog.showErrorBox(title, `无法启动本地服务。请查看日志：${path.join(dataDir, "logs", "zheron.log")}`);
     app.quit();
   }
 
@@ -94,7 +94,7 @@ function run() {
     const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false };
     window = new BrowserWindow({
       title, width: 1360, height: 920, minWidth: 900, minHeight: 640,
-      autoHideMenuBar: true, show: false, icon: path.join(__dirname, "..", "packaging", "assets", "staffdeck.png"),
+      autoHideMenuBar: true, show: false, icon: path.join(__dirname, "..", "packaging", "assets", "zheron.png"),
       webPreferences,
     });
     const sameOrigin = (url) => URL.canParse(url) && new URL(url).origin === origin;

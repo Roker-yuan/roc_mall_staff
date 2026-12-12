@@ -13,7 +13,7 @@ from pathlib import Path
 from app import paths
 
 
-LOG_FILE_NAME = "staffdeck.log"
+LOG_FILE_NAME = "zheron.log"
 MAX_LOG_BYTES = 5 * 1024 * 1024
 LOG_BACKUP_COUNT = 5
 LOG_QUEUE_CAPACITY = 10_000
@@ -32,7 +32,7 @@ _atexit_registered = False
 
 
 class _RuntimeFileHandler(RotatingFileHandler):
-    """Marker subclass used to replace an existing StaffDeck file handler."""
+    """Marker subclass used to replace an existing ZHERON file handler."""
 
 
 class _DroppingQueueHandler(QueueHandler):
@@ -141,7 +141,7 @@ def configure_runtime_logging() -> Path:
 
 
 def shutdown_runtime_logging() -> None:
-    """Flush queued records and close StaffDeck-owned logging resources."""
+    """Flush queued records and close ZHERON-owned logging resources."""
     global _configured_path, _file_handler, _listener, _queue_handler
 
     listener = _listener

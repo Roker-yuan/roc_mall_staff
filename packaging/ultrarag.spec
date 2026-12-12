@@ -11,14 +11,14 @@ BACKEND = Path.cwd()                      # 约定在 backend/ 下执行
 REPO = BACKEND.parent
 DIST = REPO / "frontend-enterprise" / "dist"
 ASSETS = REPO / "packaging" / "assets"
-ICNS = ASSETS / "staffdeck.icns"
-ICO = ASSETS / "staffdeck.ico"
+ICNS = ASSETS / "zheron.icns"
+ICO = ASSETS / "zheron.ico"
 assert DIST.exists(), "先构建前端：npm --prefix frontend-enterprise run build"
 
 RAW_VERSION = os.environ.get("VERSION", "0.1.0").strip() or "0.1.0"
 BUNDLE_VERSION = re.match(r"^[vV]?(\d+(?:\.\d+){0,2})", RAW_VERSION)
 BUNDLE_VERSION = BUNDLE_VERSION[1] if BUNDLE_VERSION else "0.1.0"
-release_metadata = Path(workpath) / "staffdeck-release.json"
+release_metadata = Path(workpath) / "zheron-release.json"
 release_metadata.write_text(json.dumps({
     "version": RAW_VERSION,
     "edition": {"darwin": "macos", "win32": os.environ.get("STAFFDECK_BUILD_EDITION", "windows")}.get(sys.platform, "unsupported"),
@@ -33,7 +33,7 @@ datas = [
     (str(release_metadata), "."),
     (str(BACKEND / "app" / "shop_sync" / "mcp_stdio.py"), "shop-sync-mcp"),
     (str(DIST), "frontend-enterprise/dist"),
-    (str(ASSETS / "staffdeck.png"), "packaging/assets"),
+    (str(ASSETS / "zheron.png"), "packaging/assets"),
     (str(BACKEND / "app" / "llm" / "prompts"), "app/llm/prompts"),
     (str(BACKEND / "app" / "db" / "seed_fixtures"), "app/db/seed_fixtures"),
     (str(BACKEND / "mock_servers"), "mock_servers"),
@@ -89,30 +89,30 @@ a = Analysis(
 pyz = PYZ(a.pure)
 # console=False：作为 GUI app 常驻 Dock（console=True 会加 LSBackgroundOnly 变纯后台不进 Dock）。
 # 日志由 launcher 重定向到用户数据目录，启动问题可查文件。
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="staffdeck",
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="zheron",
           console=False, disable_windowed_traceback=False, icon=_exe_icon)
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="staffdeck")
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="zheron")
 
 # macOS：额外产出标准 .app bundle（PyInstaller 正确处理 Contents/Frameworks 布局）。
 # 附带 python runtime 由 build 脚本在打包后拷进 .app/Contents/MacOS/runtime。
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
-        name="StaffDeck.app",
+        name="ZHERON.app",
         icon=str(ICNS) if ICNS.exists() else None,
         bundle_identifier="ai.staffdeck.desktop",
         info_plist={
-            "CFBundleName": "StaffDeck",
-            "CFBundleDisplayName": "StaffDeck",
+            "CFBundleName": "ZHERON",
+            "CFBundleDisplayName": "知鹭 ZHERON",
             "NSScreenCaptureUsageDescription": "用于在本机识别并自动操作所选店铺的千牛窗口，完成报表采集。画面不上传。",
-            # 可执行名保持 staffdeck（COLLECT/EXE 名 + build 脚本按此路径拷 runtime）
-            "CFBundleExecutable": "staffdeck",
+            # 可执行名保持 zheron（COLLECT/EXE 名 + build 脚本按此路径拷 runtime）
+            "CFBundleExecutable": "zheron",
             "CFBundleShortVersionString": BUNDLE_VERSION,
             "CFBundleVersion": BUNDLE_VERSION,
             "CFBundleURLTypes": [
                 {
-                    "CFBundleURLName": "StaffDeck URL",
-                    "CFBundleURLSchemes": ["staffdeck"],
+                    "CFBundleURLName": "ZHERON URL",
+                    "CFBundleURLSchemes": ["zheron", "staffdeck"],
                 },
             ],
             "NSAppTransportSecurity": {

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from '@/api/client';
-import AboutStaffDeck from './AboutStaffDeck';
+import AboutProduct from './AboutProduct';
 import { notify } from '@/components/ui/app-toast';
 
 vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
@@ -27,17 +27,17 @@ it('shows compatible releases from the sidebar and opens the installer after ver
     return { opened: true };
   });
   const user = userEvent.setup();
-  render(<AboutStaffDeck />);
+  render(<AboutProduct />);
 
-  await user.click(screen.getByRole('button', { name: '关于 StaffDeck 和更新' }));
-  expect(await screen.findByRole('dialog', { name: 'StaffDeck' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '关于 ZHERON 和更新' }));
+  expect(await screen.findByRole('dialog', { name: '知鹭 ZHERON' })).toBeTruthy();
   expect(await screen.findByText('v0.1.9-beta.2')).toBeTruthy();
   expect(screen.getByText(latest.version)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '下载更新' }));
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50');
   const installer = await screen.findByRole('button', { name: '打开安装包' }, { timeout: 2500 });
   await user.click(installer);
-  expect(await screen.findByText('安装包已打开，请退出 StaffDeck，然后在 Finder 中替换应用。')).toBeTruthy();
+  expect(await screen.findByText('安装包已打开，请退出 ZHERON，然后在 Finder 中替换应用。')).toBeTruthy();
   expect(api.post).toHaveBeenNthCalledWith(2, '/api/desktop-updates/install', { version: latest.version });
 });
 
@@ -49,8 +49,8 @@ it('saves auto download preference without opening an installer', async () => {
   });
   vi.mocked(api.put).mockResolvedValue({ auto_download:true, can_configure:true });
   const user = userEvent.setup();
-  render(<AboutStaffDeck />);
-  await user.click(screen.getByRole('button', {name:'关于 StaffDeck 和更新'}));
+  render(<AboutProduct />);
+  await user.click(screen.getByRole('button', {name:'关于 ZHERON 和更新'}));
   const toggle = await screen.findByRole('switch', {name:'自动下载更新'});
   await user.click(toggle);
   expect(api.put).toHaveBeenCalledWith('/api/desktop-updates/preferences', {auto_download:true});
@@ -61,7 +61,7 @@ it('announces a completed background download while the version dialog is closed
   vi.mocked(api.get).mockImplementation(async path => path.endsWith('/preferences')
     ? {auto_download:true,can_configure:true}
     : {version:'v0.1.9-beta.3',status:'ready',received:4,total:4,message:null});
-  render(<AboutStaffDeck />);
+  render(<AboutProduct />);
   await vi.waitFor(() => expect(notify.info).toHaveBeenCalled(), {timeout:2500});
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(api.post).not.toHaveBeenCalled();

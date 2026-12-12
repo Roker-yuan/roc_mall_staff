@@ -308,7 +308,7 @@ def test_missing_accessibility_permission_is_actionable(monkeypatch):
 
     ax = SimpleNamespace(AXIsProcessTrusted=lambda: False)
     monkeypatch.setattr(macos_accessibility, "load_frameworks", lambda: (ax, None, None))
-    with pytest.raises(QuickAccountantError, match="辅助功能.*StaffDeck"):
+    with pytest.raises(QuickAccountantError, match="辅助功能.*ZHERON"):
         MacAX()
 
 

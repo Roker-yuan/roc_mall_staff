@@ -32,11 +32,9 @@ def _user_data_dir() -> Path:
     override = os.environ.get("ULTRARAG_DATA_DIR", "").strip()
     if override:
         return Path(override).expanduser().resolve()
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "StaffDeck"
-    if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA", Path.home())) / "StaffDeck"
-    return Path.home() / ".local" / "share" / "StaffDeck"
+    from app.paths import user_data_dir
+
+    return user_data_dir()
 
 
 def binding_lock_path(binding_id: str, database_path: Path) -> Path:

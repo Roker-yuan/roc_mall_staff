@@ -99,7 +99,7 @@ export default function ShopMcpSettings(_props: { onLogout: () => void }) {
             <Plus aria-hidden="true" /> 新建连接器
           </Button>}
         </div>
-        {!local ? <p className="text-sm text-muted-foreground">请在本机 StaffDeck 桌面端管理 MCP 连接器。</p> : <>
+        {!local ? <p className="text-sm text-muted-foreground">请在本机 ZHERON 桌面端管理 MCP 连接器。</p> : <>
           <div className="flex flex-wrap items-center gap-2">
             <form className="flex min-w-52 flex-[1_1_18rem] items-center gap-2" onSubmit={submitSearch}>
               <Input type="search" aria-label="搜索连接器" placeholder="搜索连接器名称或授权店铺"

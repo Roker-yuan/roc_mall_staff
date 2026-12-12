@@ -16,7 +16,7 @@ signature_team() {
 app_signature="$(signature_details "$APP")"
 expected_team="$(signature_team "$app_signature")"
 if [ -z "$expected_team" ]; then
-  echo "Unable to read the StaffDeck signing team" >&2
+  echo "Unable to read the ZHERON signing team" >&2
   exit 1
 fi
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-platform development lifecycle commands for StaffDeck."""
+"""Cross-platform development lifecycle commands for ZHERON."""
 
 from __future__ import annotations
 
@@ -168,7 +168,7 @@ def _port_candidates(preferred: int) -> list[int]:
     if start > end:
         start, end = end, start
     if not (1 <= preferred <= 65535 and 1 <= start <= end <= 65535):
-        raise RuntimeError("StaffDeck ports must be between 1 and 65535.")
+        raise RuntimeError("ZHERON ports must be between 1 and 65535.")
     return [preferred] + [port for port in range(start, end + 1) if port != preferred]
 
 
@@ -177,7 +177,7 @@ def _select_available_port(host: str, preferred: int, *, reserved_port: int | No
     for port in candidates:
         if port != reserved_port and _port_available(host, port):
             return port
-    raise RuntimeError(f"No available StaffDeck port in {candidates[0]}-{candidates[-1]}")
+    raise RuntimeError(f"No available ZHERON port in {candidates[0]}-{candidates[-1]}")
 
 
 def _restore_runtime_port() -> None:
@@ -293,7 +293,7 @@ def command_up(detach_flag: bool) -> int:
         _ensure_port_available(host, port, force_ports)
 
     if not detach:
-        print("StaffDeck development services are starting. Press Ctrl-C to stop.")
+        print("ZHERON development services are starting. Press Ctrl-C to stop.")
         return supervisor.main()
 
     pid = _start_detached(supervisor)
@@ -305,14 +305,14 @@ def command_up(detach_flag: bool) -> int:
         base = f"http://{supervisor.url_host(supervisor.APP_HOST)}:{supervisor.APP_PORT}"
         _wait_for_url("chat", base + "/chat/", LOG_DIR / "app.log")
         _wait_for_url("enterprise", base + "/enterprise/dashboard", LOG_DIR / "app.log")
-        print(f"Started StaffDeck supervisor ({pid})")
+        print(f"Started ZHERON supervisor ({pid})")
         print(f"  app        {base}/chat/")
         print(f"  enterprise {base}/enterprise/dashboard")
         print(f"  api docs   {base}/docs")
     else:
         backend = f"http://{supervisor.url_host(supervisor.BACKEND_HOST)}:{supervisor.BACKEND_PORT}"
         frontend = f"http://{supervisor.url_host(supervisor.ENTERPRISE_HOST)}:{supervisor.ENTERPRISE_PORT}"
-        print(f"Started StaffDeck supervisor ({pid})")
+        print(f"Started ZHERON supervisor ({pid})")
         print(f"  backend    {backend}/docs")
         print(f"  enterprise {frontend}/enterprise/dashboard")
         print(f"  chat       {frontend}/chat/")

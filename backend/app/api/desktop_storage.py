@@ -21,7 +21,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 def require_local_storage_access(request: Request, user: CurrentUser):
     if not is_admin_user(user) or not _local_request(request):
-        raise HTTPException(403, "请在本机 StaffDeck 使用管理员账号配置存储位置")
+        raise HTTPException(403, "请在本机 ZHERON 使用管理员账号配置存储位置")
     return user
 
 

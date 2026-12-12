@@ -104,32 +104,33 @@ def test_local_mcp_grants_and_reuses_staffdeck_archive(tmp_path, monkeypatch):
         assert client.post(MCP, headers=headers, json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
         methods = client.post(MCP, headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         assert {t["name"] for t in methods.json()["result"]["tools"]} == set(shop_mcp.TOOLS)
-        shops = tool(client, headers, "staffdeck_list_shops")
+        shops = tool(client, headers, "zheron_list_shops")
+        assert tool(client, headers, "staffdeck_list_shops") == shops
         assert shops["structuredContent"]["scope"] == "authorized_shops_only"
         assert [s["shop_id"] for s in shops["structuredContent"]["shops"]] == ["granted"]
         assert "private account" not in str(shops)
         app_connectors = client.get(CONNECTORS, params=params, headers=admin_headers).json()
         assert app_connectors[0]["last_used_at"]
-        archives = tool(client, headers, "staffdeck_get_result", {"shop_id": "granted"})
+        archives = tool(client, headers, "zheron_get_result", {"shop_id": "granted"})
         assert archives["structuredContent"]["runs"][0]["archive_count"] == 1
         assert "merchant session data" not in str(archives) and "private identifier" not in str(archives)
         for run_id in ("run-ungranted", "run-outside"):
-            assert tool(client, headers, "staffdeck_get_progress", {"run_id": run_id})["isError"]
-        history = tool(client, headers, "staffdeck_list_runs", {
+            assert tool(client, headers, "zheron_get_progress", {"run_id": run_id})["isError"]
+        history = tool(client, headers, "zheron_list_runs", {
             "report_kind": "orders", "status": "archived", "start_date": TODAY.isoformat(),
         })["structuredContent"]
         assert [r["shop_id"] for r in history["runs"]] == ["granted"]
-        assert not tool(client, headers, "staffdeck_list_runs", {"platform": "jd"})["structuredContent"]["runs"]
+        assert not tool(client, headers, "zheron_list_runs", {"platform": "jd"})["structuredContent"]["runs"]
         assert client.get(ROOT + "/runs/run-granted/reports/orders", headers=headers,
                           params={**params, "platform": "douyin"}).status_code == 401
 
         order = {"shop_id": "granted", "report_kind": "orders",
                  "start_date": TODAY.isoformat(), "end_date": TODAY.isoformat()}
-        assert tool(client, headers, "staffdeck_start_collection", order)["isError"]
+        assert tool(client, headers, "zheron_start_collection", order)["isError"]
         writable = client.post(CONNECTORS, params=params, headers=admin_headers,
                                json={**payload, "allow_collect": True}).json()
         write_headers = bearer(writable["token"])
-        assert tool(client, write_headers, "staffdeck_start_collection", {**order, "shop_id": "ungranted"})["isError"]
+        assert tool(client, write_headers, "zheron_start_collection", {**order, "shop_id": "ungranted"})["isError"]
         update_url = CONNECTORS + "/" + writable["id"]
         mixed = {"label": "WorkBuddy", "shop_ids": ["granted", "ungranted"], "collect_shop_ids": ["granted"]}
         assert client.put(update_url, params=params, headers=member_headers, json=mixed).status_code == 403
@@ -139,15 +140,15 @@ def test_local_mcp_grants_and_reuses_staffdeck_archive(tmp_path, monkeypatch):
         edited = client.put(update_url, params=params, headers=admin_headers, json=mixed)
         assert edited.status_code == 200 and "token" not in edited.json()
         assert edited.json()["collect_shop_ids"] == ["granted"]
-        named = tool(client, write_headers, "staffdeck_list_shops", {"name": "UNGRANTED"})["structuredContent"]
+        named = tool(client, write_headers, "zheron_list_shops", {"name": "UNGRANTED"})["structuredContent"]
         assert [s["shop_id"] for s in named["shops"]] == ["ungranted"]
         assert not named["shops"][0]["allow_collect"]
-        denied = tool(client, write_headers, "staffdeck_start_collection", {**order, "shop_id": "ungranted"})
+        denied = tool(client, write_headers, "zheron_start_collection", {**order, "shop_id": "ungranted"})
         assert denied["isError"] and '"code": 403' in denied["content"][0]["text"]
-        assert tool(client, write_headers, "staffdeck_retry_collection", {"run_id": "run-ungranted"})["isError"]
-        task = tool(client, write_headers, "staffdeck_start_collection", order)["structuredContent"]
+        assert tool(client, write_headers, "zheron_retry_collection", {"run_id": "run-ungranted"})["isError"]
+        task = tool(client, write_headers, "zheron_start_collection", order)["structuredContent"]
         assert task["status"] == RunState.QUEUED
-        assert tool(client, write_headers, "staffdeck_start_collection", order)["isError"]
+        assert tool(client, write_headers, "zheron_start_collection", order)["isError"]
 
         def browser(request):
             from pathlib import Path
@@ -157,7 +158,7 @@ def test_local_mcp_grants_and_reuses_staffdeck_archive(tmp_path, monkeypatch):
         worker = ShopWorker(tmp_path / "shop-sync", browser, {}, platform=ShopPlatform.DOUYIN)
         with Session(engine) as db:
             assert worker.once(db)
-        result = tool(client, write_headers, "staffdeck_get_result", {"run_id": task["run_id"]})["structuredContent"]
+        result = tool(client, write_headers, "zheron_get_result", {"run_id": task["run_id"]})["structuredContent"]
         assert result["status"] == RunState.SUCCEEDED and result["archive_count"] == 1
         assert result["archive_records"][0]["imported_rows"] is None
         with Session(engine) as db:
@@ -165,14 +166,14 @@ def test_local_mcp_grants_and_reuses_staffdeck_archive(tmp_path, monkeypatch):
             run.status = RunState.WAITING_LOGIN
             db.add(run)
             db.commit()
-        progress = tool(client, write_headers, "staffdeck_get_progress", {"run_id": task["run_id"]})["structuredContent"]
-        assert progress["status"] == RunState.WAITING_LOGIN and "StaffDeck" in progress["attention"]
-        assert tool(client, headers, "staffdeck_retry_collection", {"run_id": task["run_id"]})["isError"]
-        resumed = tool(client, write_headers, "staffdeck_retry_collection", {"run_id": task["run_id"]})["structuredContent"]
+        progress = tool(client, write_headers, "zheron_get_progress", {"run_id": task["run_id"]})["structuredContent"]
+        assert progress["status"] == RunState.WAITING_LOGIN and "ZHERON" in progress["attention"]
+        assert tool(client, headers, "zheron_retry_collection", {"run_id": task["run_id"]})["isError"]
+        resumed = tool(client, write_headers, "zheron_retry_collection", {"run_id": task["run_id"]})["structuredContent"]
         assert resumed["run_id"] == task["run_id"] and resumed["status"] == RunState.QUEUED
-        assert tool(client, write_headers, "staffdeck_retry_collection", {"run_id": task["run_id"]})["isError"]
+        assert tool(client, write_headers, "zheron_retry_collection", {"run_id": task["run_id"]})["isError"]
         assert client.put(update_url, params=params, headers=admin_headers, json=payload).status_code == 200
-        assert tool(client, write_headers, "staffdeck_get_progress", {"run_id": "run-ungranted"})["isError"]
+        assert tool(client, write_headers, "zheron_get_progress", {"run_id": "run-ungranted"})["isError"]
 
         assert client.delete(CONNECTORS + "/" + writable["id"], headers=admin_headers, params=params).status_code == 204
         assert client.post(MCP, headers=write_headers, json=ping).status_code == 401
@@ -256,7 +257,7 @@ def test_connector_management_paginates_and_preserves_authorization(tmp_path):
 
         assert client.post(connector_url + "/diagnose", headers=headers, json={"token": old_token}).json()["token_check"] == "valid"
         assert client.post(CONNECTORS + "/private/diagnose", headers=headers, json={}).status_code == 404
-        tool(client, bearer(old_token), "staffdeck_list_shops")
+        tool(client, bearer(old_token), "zheron_list_shops")
         diagnosis = client.post(connector_url + "/diagnose", headers=headers, json={}).json()
         assert diagnosis["status"] == "ready" and diagnosis["last_used_at"]
         paused = client.put(connector_url + "/status", headers=headers, json={"paused": True}).json()
@@ -345,36 +346,36 @@ def test_multi_report_collection_resumes_without_reexporting_archives(tmp_path):
         }).json()
         mcp_headers = bearer(connector["token"])
         batch = {"shop_id": "store", "report_kinds": requested, "start_date": "2026-12-04", "end_date": "2026-12-04"}
-        assert tool(client, mcp_headers, "staffdeck_start_collection",
+        assert tool(client, mcp_headers, "zheron_start_collection",
                     {**batch, "report_kinds": ["orders", "orders"]})["isError"]
-        assert tool(client, mcp_headers, "staffdeck_start_collection",
+        assert tool(client, mcp_headers, "zheron_start_collection",
                     {**batch, "report_kinds": ["orders", "jd_orders"]})["isError"]
-        assert tool(client, mcp_headers, "staffdeck_start_collection", {**batch, "end_date": "2026-12-05"})["isError"]
-        started = tool(client, mcp_headers, "staffdeck_start_collection", batch)["structuredContent"]
+        assert tool(client, mcp_headers, "zheron_start_collection", {**batch, "end_date": "2026-12-05"})["isError"]
+        started = tool(client, mcp_headers, "zheron_start_collection", batch)["structuredContent"]
         run_id = started["run_id"]
         assert started["report_kinds"] == requested
-        assert tool(client, mcp_headers, "staffdeck_start_collection", batch)["isError"]
-        queued = tool(client, mcp_headers, "staffdeck_list_runs", {"report_kind": requested[2]})["structuredContent"]
+        assert tool(client, mcp_headers, "zheron_start_collection", batch)["isError"]
+        queued = tool(client, mcp_headers, "zheron_list_runs", {"report_kind": requested[2]})["structuredContent"]
         assert [row["run_id"] for row in queued["runs"]] == [run_id]
         with Session(engine) as db:
             assert worker.once(db)
             assert not worker.once(db)
         assert exports == requested[:2]
-        waiting = tool(client, mcp_headers, "staffdeck_get_progress", {"run_id": run_id})["structuredContent"]
+        waiting = tool(client, mcp_headers, "zheron_get_progress", {"run_id": run_id})["structuredContent"]
         assert waiting["current_report_kind"] == "refunds"
         assert [item["status"] for item in waiting["report_results"]] == ["archived", "waiting_login", "pending"]
         with Session(engine) as db:
             worker.login(db, db.get(ShopConnection, "store"))
             worker.recover(db)
             assert worker.once(db)
-        partial = tool(client, mcp_headers, "staffdeck_get_result", {"run_id": run_id})["structuredContent"]
+        partial = tool(client, mcp_headers, "zheron_get_result", {"run_id": run_id})["structuredContent"]
         assert partial["archive_count"] == 2 and partial["status"] == RunState.FAILED
         assert [item["status"] for item in partial["report_results"]] == ["archived", "archived", "failed"]
-        retry = tool(client, mcp_headers, "staffdeck_retry_collection", {"run_id": run_id})["structuredContent"]
+        retry = tool(client, mcp_headers, "zheron_retry_collection", {"run_id": run_id})["structuredContent"]
         assert retry["run_id"] == run_id
         with Session(engine) as db:
             assert worker.once(db)
-        final = tool(client, mcp_headers, "staffdeck_get_result", {"run_id": run_id})["structuredContent"]
+        final = tool(client, mcp_headers, "zheron_get_result", {"run_id": run_id})["structuredContent"]
         assert final["archive_count"] == 3 and final["status"] == RunState.SUCCEEDED
         assert exports == ["orders", "refunds", "refunds", "douyin_product_list", "douyin_product_list"]
         history = client.get(ROOT + "/runs/history", headers=headers, params={

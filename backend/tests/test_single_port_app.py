@@ -65,3 +65,15 @@ def test_mime_diagnostic_does_not_record_requested_asset_name(
     assert response.status_code == 200
     assert "Corrected frontend MIME suffix=.js" in caplog.text
     assert sensitive_name not in caplog.text
+
+
+def test_new_and_legacy_brand_icon_routes_serve_new_png(monkeypatch, tmp_path):
+    logo = b"\x89PNG\r\n\x1a\nnew-brand"
+    (tmp_path / "zheron-icon.png").write_bytes(logo)
+    monkeypatch.setattr(single_port_app, "ENTERPRISE_DIST", tmp_path)
+    client = TestClient(single_port_app.app)
+    for url in ["/zheron-icon.png", "/staffdeck-icon.png"]:
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/png"
+        assert response.content == logo

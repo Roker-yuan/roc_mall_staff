@@ -65,7 +65,7 @@ export default function EmployeeCard({
   const galleryPublished = isGalleryEmployee(employee);
   const online = employee.status === 'active';
 
-  // Show raw API values on the card (bypass the SD1 term relabeling in staffdeckDisplayText).
+  // Show raw API values on the card (bypass the SD1 term relabeling in productDisplayText).
   const rawRoleName = (employee.metadata?.role_name as string | undefined) || profile.roleName;
   const displayName = employee.is_overall ? '开放广场' : employeeDisplayNameWithCreator(employee);
   const displayDescription = employee.description || '暂无描述';

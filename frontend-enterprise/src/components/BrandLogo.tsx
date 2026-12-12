@@ -1,8 +1,8 @@
 import { cn } from '@/lib/utils';
-import logoMark from '../assets/LOGO.svg';
+import { PRODUCT_NAME } from '@/brand';
 
 export type BrandLogoProps = {
-  /** Hide the "OpenBMB / StaffDeck" wordmark and only render the logo mark. */
+  /** Render just the approved flying-heron mark. */
   markOnly?: boolean;
   name?: string;
   /** Size of the square logo mark in pixels. */
@@ -12,10 +12,10 @@ export type BrandLogoProps = {
   wordmarkClassName?: string;
 };
 
-/** Brand logo lockup (logo mark + "OpenBMB" / "StaffDeck" wordmark). Figma node 504:7137. */
+/** Shared identity for the sidebar, login page and product dialog. */
 export default function BrandLogo({
   markOnly = false,
-  name = 'StaffDeck',
+  name = PRODUCT_NAME,
   markSize = 28,
   className,
   wordmarkClassName,
@@ -23,17 +23,14 @@ export default function BrandLogo({
   return (
     <span className={cn('flex items-center gap-[8px] overflow-hidden p-[4px]', className)}>
       <img
-        src={logoMark}
+        src="/zheron-icon.png"
         alt={name}
-        className="shrink-0"
+        className="shrink-0 object-contain"
         style={{ width: markSize, height: markSize }}
       />
       {!markOnly && (
         <span className={cn('flex flex-col items-center gap-[2px] leading-none', wordmarkClassName)}>
-          {/* <span className="text-[12px] font-semibold leading-none text-[#0f136c]">
-            OpenBMB
-          </span> */}
-          <strong className="text-[17px] font-semibold leading-none text-[#18181a]">
+          <strong className="whitespace-nowrap text-[15px] font-semibold leading-none text-[#153c3b] in-data-[theme=dark]:text-[#b5dfd2]">
             {name}
           </strong>
         </span>

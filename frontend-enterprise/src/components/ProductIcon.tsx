@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 
-export type StaffdeckIconName =
+export type ProductIconName =
   | 'arrow'
   | 'branch'
   | 'calendar'
@@ -49,14 +49,14 @@ export type StaffdeckIconName =
   | 'user'
   | 'warning';
 
-type StaffdeckIconProps = {
-  name: StaffdeckIconName;
+type ProductIconProps = {
+  name: ProductIconName;
   className?: string;
   size?: number;
   style?: CSSProperties;
 };
 
-const iconPaths: Record<StaffdeckIconName, string[]> = {
+const iconPaths: Record<ProductIconName, string[]> = {
   arrow: ['M9 5l6 7-6 7'],
   branch: ['M7 5v5a4 4 0 0 0 4 4h6', 'M7 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M17 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M7 23a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M7 19v-9'],
   calendar: ['M7 3v4', 'M17 3v4', 'M4 8h16', 'M5 5h14v15H5V5Z', 'M8 12h.1', 'M12 12h.1', 'M16 12h.1'],
@@ -106,7 +106,7 @@ const iconPaths: Record<StaffdeckIconName, string[]> = {
   warning: ['M12 4 21 20H3L12 4Z', 'M12 9v5', 'M12 17h.1'],
 };
 
-export default function StaffdeckIcon({ name, className = '', size = 18, style }: StaffdeckIconProps) {
+export default function ProductIcon({ name, className = '', size = 18, style }: ProductIconProps) {
   return (
     <svg
       className={`sd1-icon sd1-icon-${name} ${className}`.trim()}

@@ -103,7 +103,7 @@ export default function StorageSettings() {
       </div>
       <p className="mt-3 text-xs leading-5 text-[#687985]">{migrateExisting ? '失败时仍可使用原目录，校验未通过的原文件不会删除。' : '仅更改新文件的存储位置，旧报表仍留在原处并可下载。'}登录会话和密码不随之移动。</p>
       {migrateExisting && migration?.status === 'failed' && <Button type="button" title={migration.destination} size="sm" variant="outline" className="mt-3" disabled={locked} onClick={() => { setMigrateExisting(true); setDirectory(migration.destination); setBusy('save'); setError(''); void api.post<Migration>('/api/desktop-storage/migration', { directory: migration.destination }).then(setMigration).catch(error => setError(error instanceof Error ? error.message : '迁移失败，请重试。')).finally(() => setBusy('')); }}>重试迁移</Button>}
-    </form> : value && <p className="mt-4 text-xs text-[#687985]">请在本机 StaffDeck 使用管理员账号配置存储位置。</p>}
+    </form> : value && <p className="mt-4 text-xs text-[#687985]">请在本机 ZHERON 使用管理员账号配置存储位置。</p>}
     {(notice || migration?.status === 'completed') && <p role="status" className="mt-3 text-xs text-primary">{notice || migration?.message}</p>}
     {(error || migration?.status === 'failed') && <div role="alert" className="mt-3 flex items-center justify-between gap-3 text-xs text-destructive"><span>{error || migration?.message}</span>{!value && <Button size="sm" variant="outline" onClick={() => void load()}>重试</Button>}</div>}
   </section>;

@@ -38,11 +38,11 @@ sets the local single-port origin by default and can add a public tunnel origin 
 
 「店铺采集」页内切换平台。天猫可采集。抖音可绑定店铺并归档订单和售后报表。
 拼多多可在商家后台下载报表并归档原文件。京东的报表能力由平台目录展示。
-在「店铺采集 → 拼多多」点击「店铺绑定」，在商家后台登录。StaffDeck 使用店铺信息页的店铺名称和开店时间
+在「店铺采集 → 拼多多」点击「店铺绑定」，在商家后台登录。知鹭 ZHERON 使用店铺信息页的店铺名称和开店时间
 核验店铺。选中已绑定的店铺后，点击「进入店铺」可复用当前采集器会话。
 
 拼多多支持商品经营报表、订单对账报表、推广报表、退款售后报表和货款明细。选择一份报表及日期后，
-点击「打开导出窗口」。在拼多多页面核对店铺及日期，生成并下载相应报表。StaffDeck 校验并保存原文件，
+点击「打开导出窗口」。在拼多多页面核对店铺及日期，生成并下载相应报表。知鹭 ZHERON 校验并保存原文件，
 可以从采集记录再次下载。货款明细以资金发生时间为准，售后报表以售后申请时间为准。
 
 `app/shop_sync/catalog.py` 保存平台能力和报表目录。后台连接、绑定和采集记录接口接收 `platform`
@@ -62,7 +62,7 @@ sets the local single-port origin by default and can add a public tunnel origin 
 
 ### 天猫
 
-采集器与 StaffDeck API 在同一台可显示窗口的电脑上运行，并读写同一个 SQLite 数据库和应用数据目录。
+采集器与 知鹭 ZHERON API 在同一台可显示窗口的电脑上运行，并读写同一个 SQLite 数据库和应用数据目录。
 首次启动从 `shop-sync-electron/tmall.example.json` 复制一份本地配置。配置包含已核对的千牛工作台
 入口和退款日期选择控件。按目标店铺的权限与页面调整订单日期、导出方式和报表字段。店铺名称定位应
 唯一。采集器从已登录的千牛工作台识别店铺和登录账号，优先用平台店铺编号检测重复绑定。
@@ -77,7 +77,7 @@ Set-Location backend
 .\.venv\Scripts\python.exe -m app.shop_sync.worker --config ../shop-sync-electron/tmall.local.json
 ```
 
-在 StaffDeck 管理界面进入「店铺采集」，选择「扫码绑定」或「新增店铺」，在打开的千牛窗口扫码。
+在 知鹭 ZHERON 管理界面进入「店铺采集」，选择「扫码绑定」或「新增店铺」，在打开的千牛窗口扫码。
 绑定进度会随任务更新。成功后可在选择器切换店铺，并看到当前绑定的登录账号。
 同一台采集机上的各家店铺各用一个浏览器配置目录，手动同步、下载两类报表
 和补跑沿用对应店铺的已登录会话。登录失效或某类报表要求额外验证时，使用「重新登录并补跑」。
@@ -88,13 +88,13 @@ Set-Location backend
 商品排行通过生意参谋「商品 → 商品排行 → 下载」导出。跨日报表在采集窗口手动选择日期并下载。
 万相台的两类报表按日期生成，再从「下载任务管理」取得同名文件。生成超时时可补跑原任务。
 采集器会复用该店铺的 Electron 配置。首次进入平台时可能需要在窗口内登录。
-StaffDeck 将收到的文件原样归档到当前采集记录，报表仍可在记录中重新下载。
+知鹭 ZHERON 将收到的文件原样归档到当前采集记录，报表仍可在记录中重新下载。
 
 采集「快计师订单报表」时，Windows 采集桌面需保持解锁，并在千牛客户端登录所选店铺、安装并授权快计师。
-StaffDeck 会恢复最小化的千牛窗口，从千牛应用中心自动打开「快计师财务」，复用店铺会话，
+知鹭 ZHERON 会恢复最小化的千牛窗口，从千牛应用中心自动打开「快计师财务」，复用店铺会话，
 按北京时间的付款时间筛选主订单。采集时千牛窗口会短暂切到前台。在「天猫店铺 → 设置」保存快计师
 已设置的导出密码后，采集器会在快计师的二次验证窗口自动填写。密码按店铺加密保存，由同一 Windows 用户
-运行的 StaffDeck 后端与采集器使用。清除设置后，可在快计师窗口手动验证。生成的原始 Excel 会归档到采集记录，从「操作」列下载。
+运行的 知鹭 ZHERON 后端与采集器使用。清除设置后，可在快计师窗口手动验证。生成的原始 Excel 会归档到采集记录，从「操作」列下载。
 
 配置支持直接下载与先生成报表再下载。日期能输入时使用 `YYYY-MM-DD`，设置 `timeSuffix` 可附上
 当天的起止时刻。订单配置通过 `dateLabel` 选择「创建时间」筛选，并设置结束日的 `23:59:59`。
@@ -119,11 +119,11 @@ StaffDeck 会恢复最小化的千牛窗口，从千牛应用中心自动打开�
 
 用管理员账号从左下角个人菜单打开「MCP 接入」，给每家店选择「仅查询」或「查询和采集」。创建时复制连接令牌。绑定新店后，在原连接器点「编辑授权」添加店铺，继续使用原令牌。撤销连接器后，该令牌立即失效。
 
-打开「连接 WorkBuddy 或其他本机客户端」可复制当前实例的 MCP 地址和 WorkBuddy 配置。WorkBuddy 配置中的 Python、脚本和服务地址来自当前运行的 StaffDeck。将其中的令牌文件路径改成实际路径，再在 WorkBuddy 保存配置。调用成功后，重新打开设置可查看连接器的最近调用时间。
+打开「连接 WorkBuddy 或其他本机客户端」可复制当前实例的 MCP 地址和 WorkBuddy 配置。WorkBuddy 配置中的 Python、脚本和服务地址来自当前运行的 知鹭 ZHERON。将其中的令牌文件路径改成实际路径，再在 WorkBuddy 保存配置。调用成功后，重新打开设置可查看连接器的最近调用时间。
 
 新版桌面端生成的配置使用 `--discovery-file` 定位当前端口。已配置固定端口的 WorkBuddy 用户可复制一次新版配置，继续使用原令牌文件。之后重启桌面端或端口变化时，可继续使用同一份配置。固定 URL 模式仍可用于源码联调。
 
-支持本机 Streamable HTTP 的客户端可使用页面显示的地址，并设置请求头 `Authorization: Bearer <连接令牌>`。WorkBuddy 等本地客户端也可通过以下 STDIO 配置连接。将 Python、脚本和 MCP 地址换成当前机器的值，并在启动 MCP 子进程时注入 `STAFFDECK_MCP_TOKEN`。
+支持本机 Streamable HTTP 的客户端可使用页面显示的地址，并设置请求头 `Authorization: Bearer <连接令牌>`。WorkBuddy 等本地客户端也可通过以下 STDIO 配置连接。将 Python、脚本和 MCP 地址换成当前机器的值，并在启动 MCP 子进程时注入 `ZHERON_MCP_TOKEN`。
 
 ```json
 {
@@ -132,28 +132,28 @@ StaffDeck 会恢复最小化的千牛窗口，从千牛应用中心自动打开�
       "type": "stdio",
       "command": "C:/path/to/python.exe",
       "args": ["C:/path/to/mcp_stdio.py", "--url", "http://127.0.0.1:18726/api/enterprise/shop-sync/mcp"],
-      "env": { "STAFFDECK_MCP_TOKEN": "${STAFFDECK_MCP_TOKEN}" }
+      "env": { "ZHERON_MCP_TOKEN": "${ZHERON_MCP_TOKEN}" }
     }
   }
 }
 ```
 
-源码运行时，桥接脚本位于 `backend/app/shop_sync/mcp_stdio.py`。Windows 安装版提供 `runtime/python.exe` 和 `_internal/shop-sync-mcp/mcp_stdio.py`。macOS 安装版在应用的 `Contents/Resources` 内提供 `runtime/bin/python3` 和 `shop-sync-mcp/mcp_stdio.py`。以上地址中的端口以 StaffDeck 界面为准。
+源码运行时，桥接脚本位于 `backend/app/shop_sync/mcp_stdio.py`。Windows 安装版提供 `runtime/python.exe` 和 `_internal/shop-sync-mcp/mcp_stdio.py`。macOS 安装版在应用的 `Contents/Resources` 内提供 `runtime/bin/python3` 和 `shop-sync-mcp/mcp_stdio.py`。以上地址中的端口以 知鹭 ZHERON 界面为准。
 
 WorkBuddy 桌面版从「专家·技能·连接器 → 连接器 → 自定义连接器 → 添加 MCP」编辑本机配置。如果 WorkBuddy 没有继承令牌环境变量，可以在当前用户自己的本机目录保存一个只包含令牌的文本文件，并在 `args` 末尾加上 `"--token-file", "令牌文件的绝对路径"`，省略 `env`。
 
 | 工具 | 操作 |
 | --- | --- |
-| `staffdeck_list_shops` | 查询已授权店铺及可采集报表。 |
-| `staffdeck_start_collection` | 传入店铺 ID 和北京时间日期。单份使用 `report_kind`，同店多份使用 `report_kinds`。 |
-| `staffdeck_get_progress` | 传入任务编号，查询状态以及需要在 StaffDeck 完成的操作。 |
-| `staffdeck_list_runs` | 支持按店铺、平台、报表、状态和报表日期筛选。用 `next_offset` 继续翻页。 |
-| `staffdeck_retry_collection` | 经用户请求补跑原任务。等待登录时须先在 StaffDeck 完成登录，需要该店铺的采集权限。 |
-| `staffdeck_get_result` | 传入任务编号查看结果，或传入店铺 ID 查看近期归档。原文件从 StaffDeck 采集记录下载。 |
+| `zheron_list_shops` | 查询已授权店铺及可采集报表。 |
+| `zheron_start_collection` | 传入店铺 ID 和北京时间日期。单份使用 `report_kind`，同店多份使用 `report_kinds`。 |
+| `zheron_get_progress` | 传入任务编号，查询状态以及需要在 知鹭 ZHERON 完成的操作。 |
+| `zheron_list_runs` | 支持按店铺、平台、报表、状态和报表日期筛选。用 `next_offset` 继续翻页。 |
+| `zheron_retry_collection` | 经用户请求补跑原任务。等待登录时须先在 知鹭 ZHERON 完成登录，需要该店铺的采集权限。 |
+| `zheron_get_result` | 传入任务编号查看结果，或传入店铺 ID 查看近期归档。原文件从 知鹭 ZHERON 采集记录下载。 |
 
-客户端查询范围为当前连接器获准访问的店铺。查询结果为空时，可在 StaffDeck 查看店铺绑定及连接器授权。遇到登录验证、导出密码或需要手动导出的报表时，在 StaffDeck 继续操作。
+客户端查询范围为当前连接器获准访问的店铺。查询结果为空时，可在 知鹭 ZHERON 查看店铺绑定及连接器授权。遇到登录验证、导出密码或需要手动导出的报表时，在 知鹭 ZHERON 继续操作。
 
-例如，使用 `report_kinds: ["orders", "refunds"]` 可按顺序提交同一抖店、同一日期范围的订单和售后。多个报表共用一个任务编号。通过进度和结果工具查看每份报表的状态和归档。遇到验证时先在 StaffDeck 完成登录，继续后会跳过已归档的文件。个别报表失败时，已成功的文件仍可在采集记录中下载。
+例如，使用 `report_kinds: ["orders", "refunds"]` 可按顺序提交同一抖店、同一日期范围的订单和售后。多个报表共用一个任务编号。通过进度和结果工具查看每份报表的状态和归档。遇到验证时先在 知鹭 ZHERON 完成登录，继续后会跳过已归档的文件。个别报表失败时，已成功的文件仍可在采集记录中下载。
 
 ## General Skill Code Runtime
 

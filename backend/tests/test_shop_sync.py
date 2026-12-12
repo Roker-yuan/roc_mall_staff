@@ -941,7 +941,7 @@ def test_douyin_native_binding_reuses_session_and_archives_original_reports(serv
     order_zip = root / "profiles" / "orders.zip"
     with ZipFile(order_zip, "w") as archive:
         archive.writestr("orders.csv", "order,status\n101,paid\n")
-    # The proprietary payload is opaque to StaffDeck. Set the encryption flag
+    # The proprietary payload is opaque to ZHERON. Set the encryption flag
     # so attempts to read the entry will require a password.
     archive_bytes = bytearray(order_zip.read_bytes())
     archive_bytes[archive_bytes.index(b"PK\x03\x04") + 6] |= 1
@@ -1090,7 +1090,7 @@ def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypa
 
     from app.shop_sync import worker
 
-    contents = tmp_path / "StaffDeck.app" / "Contents"
+    contents = tmp_path / "ZHERON.app" / "Contents"
     executable = contents / "MacOS" / "staffdeck"
     collector = contents / "Helpers" / "Electron.app" / "Contents"
     electron = collector / "MacOS" / "Electron"

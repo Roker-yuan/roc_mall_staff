@@ -1,4 +1,4 @@
-import { staffdeckDisplayText } from '@/employee';
+import { productDisplayText } from '@/employee';
 import IconEdit from '@/assets/icons/edit.svg?react';
 
 import {
@@ -10,7 +10,7 @@ import type { UseChatSession } from '../useChatSession';
 
 export default function ChatHeader({ chat }: { chat: UseChatSession }) {
   const { currentSession, openRename } = chat;
-  const name = currentSession?.title ? staffdeckDisplayText(currentSession.title) : currentSession?.id || '新对话';
+  const name = currentSession?.title ? productDisplayText(currentSession.title) : currentSession?.id || '新对话';
 
   return (
     <div className={CHAT_HEADER_CLASS}>

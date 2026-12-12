@@ -19,7 +19,7 @@ def _mac_cipher(shop: ShopConnection, *, create: bool) -> Fernet:
     try:
         import Security
     except ImportError as exc:
-        raise ShopSecretError("无法访问 macOS 钥匙串，请检查 StaffDeck 安装") from exc
+        raise ShopSecretError("无法访问 macOS 钥匙串，请检查 ZHERON 安装") from exc
 
     item = {
         Security.kSecClass: Security.kSecClassGenericPassword,
@@ -55,7 +55,7 @@ class _Blob(ctypes.Structure):
 
 def _dpapi(data: bytes, shop: ShopConnection, *, decrypt: bool) -> bytes:
     if sys.platform != "win32":
-        raise ShopSecretError("请在 Windows 采集机上的 StaffDeck 配置快计师导出密码")
+        raise ShopSecretError("请在 Windows 采集机上的 ZHERON 配置快计师导出密码")
     crypt = ctypes.windll.crypt32
     local_free = ctypes.windll.kernel32.LocalFree
     local_free.argtypes = [ctypes.c_void_p]

@@ -21,9 +21,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { ComponentType, SVGProps } from 'react';
 import { cn } from '@/lib/utils';
 import EmployeeAvatar from './EmployeeAvatar';
-import AboutStaffDeck from './AboutStaffDeck';
-import StaffdeckIcon from './StaffdeckIcon';
-import { employeeDisplayNameWithCreator, employeeProfile, staffdeckDisplayText } from '../employee';
+import AboutProduct from './AboutProduct';
+import ProductIcon from './ProductIcon';
+import { employeeDisplayNameWithCreator, employeeProfile, productDisplayText } from '../employee';
 import { EnterpriseRoute } from '../enums/routes';
 import type { AgentProfileRead, ChatSession } from '../types';
 import IconPlatform from '../assets/icons/nav-platform.svg?react';
@@ -445,7 +445,7 @@ function CollapsedSidebar({
   return (
     <div className="flex h-full w-(--sidebar-width-icon) shrink-0 flex-col items-center gap-[32px] px-[16px] py-[10px]">
       <div className="flex w-full flex-col items-center gap-[10px]">
-        <AboutStaffDeck markOnly />
+        <AboutProduct markOnly />
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -579,7 +579,7 @@ function ManagementSidebar({
       <div className="flex h-full w-(--sidebar-width) shrink-0 flex-col">
       <SidebarHeader className="gap-[24px] px-[20px] pt-[10px] group-data-[collapsible=icon]:px-[20px]">
         <div className="flex items-center justify-between">
-          <AboutStaffDeck wordmarkClassName="group-data-[collapsible=icon]:hidden" />
+          <AboutProduct wordmarkClassName="group-data-[collapsible=icon]:hidden" />
           {!brandCollapsed && (
             <button
               type="button"
@@ -662,13 +662,13 @@ function sessionAgentFor(session: ChatSession, agents: AgentProfileRead[]): Agen
 }
 
 function sessionTitleFor(session: ChatSession, _agent: AgentProfileRead | null): string {
-  if (session.title) return staffdeckDisplayText(session.title);
+  if (session.title) return productDisplayText(session.title);
   return session.id || '新对话';
 }
 
 function sessionSubtitleFor(session: ChatSession, _agent: AgentProfileRead | null): string {
   const recent = (session.last_agent_question || session.summary || '').replace(/^最近回复[:：]\s*/, '');
-  return recent ? staffdeckDisplayText(recent) : '新对话';
+  return recent ? productDisplayText(recent) : '新对话';
 }
 
 function ChatSessionFilter({
@@ -975,7 +975,7 @@ function CollapsedChatSidebar({
   return (
     <div className="flex h-full w-(--sidebar-width-icon) shrink-0 flex-col items-center gap-[32px] px-[20px] py-[10px]">
       <div className="flex w-full flex-col items-center gap-[10px]">
-        <AboutStaffDeck markOnly />
+        <AboutProduct markOnly />
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -1164,7 +1164,7 @@ function ChatSidebarVariant({
       <div className="flex h-full w-(--sidebar-width) shrink-0 flex-col">
         <SidebarHeader className="gap-[24px] px-[20px] pt-[10px]">
           <div className="flex items-center justify-between">
-            <AboutStaffDeck />
+            <AboutProduct />
             <button
               type="button"
               onClick={toggleSidebar}
@@ -1218,7 +1218,7 @@ function ChatSidebarVariant({
               <ChatSessionSkeletonList />
             ) : sessions.length === 0 ? (
               <div className="flex flex-col items-center gap-[8px] py-[28px] text-center text-[12px] text-[#a2a8b8]">
-                <StaffdeckIcon name="inbox" size={22} />
+                <ProductIcon name="inbox" size={22} />
                 <span>暂无历史会话</span>
               </div>
             ) : (

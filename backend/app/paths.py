@@ -21,15 +21,24 @@ def resource_dir() -> Path:
 
 
 def user_data_dir() -> Path:
-    # 环境变量前缀保留 ULTRARAG_（内部标识，不改）；目录名用对外品牌 StaffDeck
+    # Existing installations keep their data location: DB rows and MCP clients
+    # may contain absolute paths. A brand change must not create an empty account.
     override = os.environ.get("ULTRARAG_DATA_DIR", "").strip()
     if override:
         base = Path(override).expanduser()
     elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / "StaffDeck"
+        base = compatible_data_directory(Path.home() / "Library" / "Application Support")
     elif sys.platform == "win32":
-        base = Path(os.environ.get("APPDATA", Path.home())) / "StaffDeck"
+        base = compatible_data_directory(Path(os.environ.get("APPDATA", Path.home())))
     else:
-        base = Path.home() / ".local" / "share" / "StaffDeck"
+        base = compatible_data_directory(Path.home() / ".local" / "share")
     base.mkdir(parents=True, exist_ok=True)
     return base
+
+
+def compatible_data_directory(parent: Path, *, shop_sync: bool = False) -> Path:
+    suffix = "ShopSync" if shop_sync else ""
+    legacy = parent / f"StaffDeck{suffix}"
+    # Prefer the existing store even when both names exist. This avoids splitting
+    # shop identity, export-password keys and archive history during an upgrade.
+    return legacy if legacy.is_dir() else parent / f"ZHERON{suffix}"

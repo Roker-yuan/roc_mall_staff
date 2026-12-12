@@ -17,7 +17,7 @@ import {
   traceLineAllowed,
   traceSummary,
 } from '../chatHelpers';
-import { staffdeckDisplayText } from '@/employee';
+import { productDisplayText } from '@/employee';
 import type { UseChatSession } from '../useChatSession';
 import ChatEmptyState from './ChatEmptyState';
 import MessageBubble, { type MessageRender } from './MessageBubble';
@@ -101,7 +101,7 @@ export default function MessageList({ chat }: { chat: UseChatSession }) {
             !manuallyCollapsed
             && (expandedTraceIds.includes(traceTurnId) || defaultExpanded),
           );
-          const rawVisibleContent = staffdeckDisplayText(
+          const rawVisibleContent = productDisplayText(
             item.role === 'assistant' ? stripTrailingCitationSummary(item.content) : item.content,
           );
           const visibleContent = normalizeMessageText(rawVisibleContent) ? rawVisibleContent : '';

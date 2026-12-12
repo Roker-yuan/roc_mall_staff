@@ -18,6 +18,7 @@ import httpx
 from packaging.version import InvalidVersion, Version
 
 from app.paths import is_frozen, resource_dir
+from app.branding import RELEASE_METADATA
 
 REPOSITORY = "Roker-yuan/roc_staff_downloads"
 RELEASES_URL = f"https://api.github.com/repos/{REPOSITORY}/releases"
@@ -43,11 +44,11 @@ class DesktopBuild:
     def asset_name(self) -> str | None:
         if self.edition == "macos":
             arch = {"arm64": "arm64", "x86_64": "x86_64"}.get(platform.machine().lower())
-            return f"StaffDeck-macos-{arch}.dmg" if arch else None
+            return f"ZHERON-macos-{arch}.dmg" if arch else None
         if self.edition == "windows-shop-sync":
-            return "StaffDeck-ShopSync-windows-x64-setup.exe"
+            return "ZHERON-ShopSync-windows-x64-setup.exe"
         if self.edition == "windows":
-            return "StaffDeck-windows-x64-setup.exe"
+            return "ZHERON-windows-x64-setup.exe"
         return None
 
 
@@ -67,7 +68,10 @@ class ReleaseAsset:
 def desktop_build() -> DesktopBuild:
     if is_frozen():
         try:
-            metadata = json.loads((resource_dir() / "staffdeck-release.json").read_text(encoding="utf-8"))
+            metadata_file = resource_dir() / RELEASE_METADATA
+            if not metadata_file.is_file():
+                metadata_file = resource_dir() / "staffdeck-release.json"
+            metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
             edition = str(metadata["edition"])
             allowed = {"darwin": {"macos"}, "win32": {"windows", "windows-shop-sync", "windows-portable"}}
             if edition not in allowed.get(sys.platform, set()):
@@ -112,15 +116,22 @@ def _release_asset(release: dict, asset_name: str) -> ReleaseAsset | None:
 def latest_release(asset_name: str) -> ReleaseAsset | None:
     try:
         response = httpx.get(RELEASES_URL, params={"per_page": 30}, timeout=10,
-                             headers={"Accept": "application/vnd.github+json", "User-Agent": "StaffDeck-Updater"})
+                             headers={"Accept": "application/vnd.github+json", "User-Agent": "ZHERON-Updater"})
         response.raise_for_status()
         releases = response.json()
         if not isinstance(releases, list):
             raise TypeError("expected a list of releases")
     except (httpx.HTTPError, TypeError, ValueError) as exc:
         raise UpdateError("暂时无法获取发布信息，请检查网络后重试。") from exc
-    candidates = (_release_asset(release, asset_name) for release in releases if isinstance(release, dict))
-    return max((item for item in candidates if item is not None), key=lambda asset: asset.version, default=None)
+    # The previous public feed remains valid during the rename. Prefer the new
+    # filename at equal version, while still recognizing verified older packages.
+    names = [asset_name]
+    if asset_name.startswith("ZHERON-"):
+        names.append("StaffDeck-" + asset_name.removeprefix("ZHERON-"))
+    candidates = (_release_asset(release, name) for release in releases
+                  if isinstance(release, dict) for name in names)
+    return max((item for item in candidates if item is not None),
+               key=lambda asset: (asset.version, asset.name == asset_name), default=None)
 
 
 def verified_installer(path: Path, asset: ReleaseAsset) -> bool:
@@ -165,7 +176,7 @@ def download_installer(asset: ReleaseAsset, destination: Path, progress: Callabl
         partial.unlink(missing_ok=True)
         received = 0
         digest = hashlib.sha256()
-        headers = {"User-Agent": "StaffDeck-Updater", "Accept-Encoding": "identity"}
+        headers = {"User-Agent": "ZHERON-Updater", "Accept-Encoding": "identity"}
         with httpx.Client(timeout=30, headers=headers) as client, partial.open("xb") as output:
             for attempt in range(4):
                 try:

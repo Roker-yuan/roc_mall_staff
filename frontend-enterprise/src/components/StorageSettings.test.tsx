@@ -7,7 +7,7 @@ import { I18nProvider } from '@/i18n';
 import StorageSettings from './StorageSettings';
 
 vi.mock('@/api/client', () => ({ api: { get: vi.fn(), put: vi.fn(), post: vi.fn() } }));
-const current = { directory: 'C:\\StaffDeck', default_directory: 'C:\\StaffDeck', can_configure: true, can_save_locally: true, can_browse: true };
+const current = { directory: 'C:\\ZHERON', default_directory: 'C:\\ZHERON', can_configure: true, can_save_locally: true, can_browse: true };
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(api.get).mockResolvedValue(current); });
 afterEach(cleanup);
 function setup() { render(<I18nProvider><StorageSettings /></I18nProvider>); }

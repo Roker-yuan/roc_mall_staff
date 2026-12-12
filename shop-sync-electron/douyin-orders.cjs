@@ -424,7 +424,7 @@ function orderAutomation({ contents, origin, request, fail, waitFor, open, requi
       if (matching.length > 1) fail("抖店有多份同日期新报表，请核对导出记录后处理");
       return matching[0]?.ready ? matching[0] : null;
     }, 70000);
-    if (!match) fail("抖店报表尚未生成。可稍后补跑，StaffDeck 会继续查找这一批报表");
+    if (!match) fail("抖店报表尚未生成。可稍后补跑，ZHERON 会继续查找这一批报表");
     return match.id;
   }
 

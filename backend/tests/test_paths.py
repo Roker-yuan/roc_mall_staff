@@ -17,3 +17,18 @@ def test_user_data_dir_is_absolute_and_exists() -> None:
     d = paths.user_data_dir()
     assert d.is_absolute()
     assert d.exists()
+
+
+def test_brand_data_directory_preserves_existing_store(tmp_path):
+    assert paths.compatible_data_directory(tmp_path) == tmp_path / "ZHERON"
+    assert paths.compatible_data_directory(tmp_path, shop_sync=True) == tmp_path / "ZHERONShopSync"
+    (tmp_path / "StaffDeck").mkdir()
+    (tmp_path / "ZHERON").mkdir()
+    assert paths.compatible_data_directory(tmp_path) == tmp_path / "StaffDeck"
+    (tmp_path / "StaffDeckShopSync").mkdir()
+    assert paths.compatible_data_directory(tmp_path, shop_sync=True) == tmp_path / "StaffDeckShopSync"
+
+
+def test_explicit_data_directory_wins(monkeypatch, tmp_path):
+    monkeypatch.setenv("ULTRARAG_DATA_DIR", str(tmp_path / "custom"))
+    assert paths.user_data_dir() == tmp_path / "custom"

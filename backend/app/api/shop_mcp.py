@@ -1,4 +1,4 @@
-"""Local, shop-scoped MCP endpoint for StaffDeck's existing collection queue."""
+"""Local, shop-scoped MCP endpoint for ZHERON's existing collection queue."""
 
 import hashlib
 import json
@@ -59,7 +59,7 @@ def publish_discovery(app: FastAPI) -> None:
         temporary.replace(filename)
         app.state.shop_mcp_discovery = (filename, descriptor)
     except OSError:
-        logger.warning("Could not publish local StaffDeck MCP discovery")
+        logger.warning("Could not publish local ZHERON MCP discovery")
     finally:
         if temporary is not None:
             with suppress(OSError):
@@ -155,7 +155,7 @@ def local_only(request: Request) -> None:
         or (origin is not None and origin != f"{request.url.scheme}://{host}")
         or any(name in request.headers for name in ("forwarded", "x-forwarded-for", "x-forwarded-host"))
     ):
-        raise HTTPException(403, "StaffDeck MCP 仅支持本机连接")
+        raise HTTPException(403, "ZHERON MCP 仅支持本机连接")
 
 
 @router.get("/discovery", dependencies=[Depends(local_only)], include_in_schema=False)
@@ -388,10 +388,10 @@ def authenticate(request: Request, db: ShopDatabase) -> ShopMcpConnector:
         )).first()
         if connector is not None and not connector.revoked_at and owner_can_connect(db, connector):
             if connector.paused_at:
-                raise HTTPException(403, "StaffDeck MCP 连接器已暂停", headers=NO_CACHE)
+                raise HTTPException(403, "ZHERON MCP 连接器已暂停", headers=NO_CACHE)
             return connector
     raise HTTPException(
-        401, "StaffDeck MCP 令牌无效或已撤销",
+        401, "ZHERON MCP 令牌无效或已撤销",
         headers={**NO_CACHE, "WWW-Authenticate": "Bearer"},
     )
 
@@ -491,10 +491,10 @@ STATUS = {
     RunState.FAILED: "采集失败",
 }
 ATTENTION = {
-    RunState.WAITING_LOGIN: "请先在 StaffDeck 登录店铺。登录后可补跑原任务。",
-    RunState.WAITING_EXPORT_PASSWORD: "请在 StaffDeck 的采集窗口完成导出验证。",
-    RunState.WAITING_PLATFORM_DOWNLOAD: "如采集窗口提示验证或手动导出，请在 StaffDeck 完成。",
-    RunState.FAILED: "请在 StaffDeck 的采集记录查看具体原因及补跑选项。",
+    RunState.WAITING_LOGIN: "请先在 ZHERON 登录店铺。登录后可补跑原任务。",
+    RunState.WAITING_EXPORT_PASSWORD: "请在 ZHERON 的采集窗口完成导出验证。",
+    RunState.WAITING_PLATFORM_DOWNLOAD: "如采集窗口提示验证或手动导出，请在 ZHERON 完成。",
+    RunState.FAILED: "请在 ZHERON 的采集记录查看具体原因及补跑选项。",
 }
 
 RUN_FILTERS = {
@@ -503,7 +503,7 @@ RUN_FILTERS = {
     "archived": (RunState.SUCCEEDED,),
     "failed": (RunState.FAILED,),
 }
-SCOPE_HINT = "仅显示此连接器已获授权的店铺。若新店已绑定，请在 StaffDeck 的「店铺采集 → MCP 接入」编辑连接器授权。"
+SCOPE_HINT = "仅显示此连接器已获授权的店铺。若新店已绑定，请在 ZHERON 的「店铺采集 → MCP 接入」编辑连接器授权。"
 
 
 def run_summary(run: ShopRun) -> dict:
@@ -536,7 +536,7 @@ def run_result(db: Session, run: ShopRun) -> dict:
         for kind in run.requested_reports()
     ]
     return {**run_summary(run), "archive_count": len(records), "archive_records": records, "report_results": per_report,
-            "archive_location": "StaffDeck → 店铺采集 → 采集记录 → 操作"}
+            "archive_location": "ZHERON → 店铺采集 → 采集记录 → 操作"}
 
 
 def list_shops(db: Session, connector: ShopMcpConnector, args: ListShops) -> dict:
@@ -576,7 +576,7 @@ def get_progress(db: Session, connector: ShopMcpConnector, args: GetProgress) ->
 
 def require_collection_grant(connector: ShopMcpConnector, shop_id: str) -> None:
     if shop_id not in collection_scope(connector):
-        raise HTTPException(403, "此连接器对该店铺只有查询权限。请在 StaffDeck 中编辑连接器授权。")
+        raise HTTPException(403, "此连接器对该店铺只有查询权限。请在 ZHERON 中编辑连接器授权。")
 
 
 def retry_collection(db: Session, connector: ShopMcpConnector, args: RetryCollection) -> dict:
@@ -627,20 +627,20 @@ def get_result(db: Session, connector: ShopMcpConnector, args: GetResult) -> dic
 
 
 TOOLS = {
-    "staffdeck_list_shops": (ListShops, list_shops,
+    "zheron_list_shops": (ListShops, list_shops,
         "仅查询此连接器已获授权的店铺。可按平台或名称关键词筛选，返回各店铺的查询和采集权限。"
-        "结果不能用于判断 StaffDeck 共绑定了多少家店铺。"),
-    "staffdeck_start_collection": (StartCollection, start_collection,
+        "结果不能用于判断 ZHERON 共绑定了多少家店铺。"),
+    "zheron_start_collection": (StartCollection, start_collection,
         "按北京时间提交采集，立即返回任务编号。单份用 report_kind，同一店铺多份用 report_kinds，"
         "按列表顺序采集并共用一个任务编号。用进度或结果工具查询每份报表的状态。"),
-    "staffdeck_get_progress": (GetProgress, get_progress, "查询采集任务状态及需要在 StaffDeck 完成的操作。"),
-    "staffdeck_list_runs": (ListRuns, list_runs,
+    "zheron_get_progress": (GetProgress, get_progress, "查询采集任务状态及需要在 ZHERON 完成的操作。"),
+    "zheron_list_runs": (ListRuns, list_runs,
         "查询已授权店铺的采集记录。无需任务编号，可按店铺、平台、报表、状态和报表日期筛选。"
         "用返回的 run_id 查询进度或归档详情。"),
-    "staffdeck_retry_collection": (RetryCollection, retry_collection,
-        "经用户请求补跑失败的原任务。若任务在等待登录，须先在 StaffDeck 完成登录，再补跑。需要该店铺的采集权限。"),
-    "staffdeck_get_result": (GetResult, get_result,
-        "查询指定任务的汇总与归档清单，或按 shop_id 查询最近归档记录。原始文件在 StaffDeck 下载。"),
+    "zheron_retry_collection": (RetryCollection, retry_collection,
+        "经用户请求补跑失败的原任务。若任务在等待登录，须先在 ZHERON 完成登录，再补跑。需要该店铺的采集权限。"),
+    "zheron_get_result": (GetResult, get_result,
+        "查询指定任务的汇总与归档清单，或按 shop_id 查询最近归档记录。原始文件在 ZHERON 下载。"),
 }
 WRITE_TOOLS = {start_collection, retry_collection}
 
@@ -692,8 +692,8 @@ def dispatch(db: Session, connector: ShopMcpConnector, message) -> dict | None:
         requested = params.get("protocolVersion")
         protocol = requested if requested in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0]
         result = {"protocolVersion": protocol, "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "staffdeck-shop-sync", "version": "1.2.0"},
-                  "instructions": SCOPE_HINT + "日期按北京时间解释。登录验证、导出密码及原始报表均在 StaffDeck 桌面端处理。"}
+                  "serverInfo": {"name": "zheron-shop-sync", "version": "1.3.0"},
+                  "instructions": SCOPE_HINT + "日期按北京时间解释。登录验证、导出密码及原始报表均在 ZHERON 桌面端处理。"}
     elif method == "ping":
         result = {}
     elif method == "tools/list":
@@ -706,6 +706,10 @@ def dispatch(db: Session, connector: ShopMcpConnector, message) -> dict | None:
         ]}
     elif method == "tools/call":
         name = params.get("name")
+        # Older clients may cache tool names. Keep calls working, but advertise
+        # only the new brand in tools/list and newly copied configurations.
+        if isinstance(name, str) and name.startswith("staffdeck_"):
+            name = "zheron_" + name.removeprefix("staffdeck_")
         tool = TOOLS.get(name) if isinstance(name, str) else None
         if tool is None:
             return rpc_error(request_id, -32602, "Unknown tool")

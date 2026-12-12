@@ -34,8 +34,8 @@ const actions = {
 };
 const tokenChecks = {
   not_checked: '本机服务可达。输入令牌可核对它是否属于当前连接器。',
-  valid: '令牌在当前 StaffDeck 实例有效。',
-  mismatch: '令牌与当前连接器不匹配。请检查是否用了旧令牌或另一套 StaffDeck 的配置。',
+  valid: '令牌在当前 ZHERON 实例有效。',
+  mismatch: '令牌与当前连接器不匹配。请检查是否用了旧令牌或另一套 ZHERON 的配置。',
   paused: '令牌属于当前连接器，连接器已暂停。',
   revoked: '连接器已撤销，令牌无法使用。',
   owner_unavailable: '签发该令牌的管理员已失去授权。请使用当前管理员创建新的连接器。',
@@ -46,7 +46,7 @@ function downloadToken(issued: IssuedConnector) {
   const url = URL.createObjectURL(new Blob([issued.token + '\n'], { type: 'text/plain;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'staffdeck-' + issued.id + '.token';
+  link.download = 'zheron-' + issued.id + '.token';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
@@ -103,7 +103,7 @@ export default function ShopMcpConnectorDrawer({ initial, onClose, onRestoreFocu
   const absoluteTokenPath = /^(?:[A-Za-z]:[\\/]|\/(?!\/))/.test(path);
   const workbuddyConfig = setup?.workbuddy && absoluteTokenPath && connector ? JSON.stringify({
     mcpServers: {
-      ['staffdeck-shop-sync-' + connector.id]: {
+      ['zheron-shop-sync-' + connector.id]: {
         ...setup.workbuddy,
         args: [...setup.workbuddy.args.slice(0, -1), path],
       },
@@ -283,13 +283,13 @@ export default function ShopMcpConnectorDrawer({ initial, onClose, onRestoreFocu
               </div>
             </section>}
             {setup ? <section className="space-y-2">
-              <h3 className="font-medium">{setup.packaged ? 'StaffDeck 桌面版' : 'StaffDeck 开发实例'} {setup.version}</h3>
+              <h3 className="font-medium">{setup.packaged ? 'ZHERON 桌面版' : 'ZHERON 开发实例'} {setup.version}</h3>
               <label className="block space-y-1 text-xs text-muted-foreground">实际 MCP 地址<Input readOnly value={setup.url} /></label>
               <Button variant="outline" size="sm" onClick={() => void copy(setup.url, 'MCP 地址已复制。')}>复制地址</Button>
               {setup.workbuddy && !revoked && <div className="space-y-2 border-t border-border pt-3">
                 <h3 className="font-medium">WorkBuddy 配置</h3>
                 <label className="block space-y-1 text-xs text-muted-foreground">本机令牌文件完整路径
-                  <Input value={tokenPath} placeholder="例如 C:/Users/用户/Downloads/staffdeck.token"
+                  <Input value={tokenPath} placeholder="例如 C:/Users/用户/Downloads/zheron.token"
                     onChange={(event) => setTokenPath(event.target.value)} />
                 </label>
                 <Button variant="outline" size="sm" disabled={!workbuddyConfig}

@@ -6,14 +6,14 @@ import {
   type EnterpriseAuthUser,
 } from './auth';
 
-import avatarAfterSales from './assets/staffdeck/staffdeck-avatar-after-sales.png';
-import avatarCommerce from './assets/staffdeck/staffdeck-avatar-commerce.png';
-import avatarDefault from './assets/staffdeck/staffdeck-avatar-default.png';
-import avatarKnowledge from './assets/staffdeck/staffdeck-avatar-knowledge.png';
-import avatarOps from './assets/staffdeck/staffdeck-avatar-ops.png';
-import avatarOverall from './assets/staffdeck/staffdeck-avatar-overall.png';
-import avatarQuality from './assets/staffdeck/staffdeck-avatar-quality.png';
-import avatarService from './assets/staffdeck/staffdeck-avatar-service.png';
+import avatarAfterSales from './assets/zheron/zheron-avatar-after-sales.png';
+import avatarCommerce from './assets/zheron/zheron-avatar-commerce.png';
+import avatarDefault from './assets/zheron/zheron-avatar-default.png';
+import avatarKnowledge from './assets/zheron/zheron-avatar-knowledge.png';
+import avatarOps from './assets/zheron/zheron-avatar-ops.png';
+import avatarOverall from './assets/zheron/zheron-avatar-overall.png';
+import avatarQuality from './assets/zheron/zheron-avatar-quality.png';
+import avatarService from './assets/zheron/zheron-avatar-service.png';
 
 export type EmployeeProfile = {
   roleKey: string;
@@ -135,7 +135,7 @@ export const EMPLOYEE_TEMPLATES: EmployeeTemplate[] = [
   },
 ];
 
-export function staffdeckDisplayText(value: string): string {
+export function productDisplayText(value: string): string {
   return value;
 }
 

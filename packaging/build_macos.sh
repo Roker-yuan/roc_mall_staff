@@ -49,7 +49,7 @@ PY
     echo "未配置 MAC_SIGN_ID，使用 ad-hoc 签名"
     find "$app/Contents/Frameworks" -type f -name "*.dylib" 2>/dev/null \
       -exec codesign --force --timestamp=none --sign - {} \; 2>/dev/null || true
-    codesign --force --timestamp=none --sign - "$app/Contents/MacOS/staffdeck" 2>/dev/null || true
+    codesign --force --timestamp=none --sign - "$app/Contents/MacOS/zheron" 2>/dev/null || true
   fi
   sign_code "$app"
 }
@@ -80,11 +80,11 @@ else
   exit 1
 fi
 
-echo "==> [3/5] PyInstaller 打包（spec 在 macOS 下同时产出 StaffDeck.app）"
+echo "==> [3/5] PyInstaller 打包（spec 在 macOS 下同时产出 ZHERON.app）"
 .venv/bin/pyinstaller ../packaging/ultrarag.spec --noconfirm \
   --distpath ../packaging/out --workpath ../packaging/build
 cd "$REPO"
-APP="packaging/out/StaffDeck.app"
+APP="packaging/out/ZHERON.app"
 test -d "$APP" || { echo "PyInstaller 未产出 $APP"; exit 1; }
 
 echo "==> [4/5] 附带 Python 运行时和抖店采集器"
@@ -96,7 +96,7 @@ python3 packaging/fetch_runtime_python.py packaging/runtime_dl --expect-arch "$A
 rm -rf "$APP/Contents/Resources/runtime" "$APP/Contents/MacOS/runtime"
 cp -R packaging/runtime_dl/python "$APP/Contents/Resources/runtime"
 
-# Bundle Electron as nested code and sign its helpers before sealing StaffDeck.
+# Bundle Electron as nested code and sign its helpers before sealing ZHERON.
 (
   cd shop-sync-electron
   npm install --no-save --no-package-lock --no-audit --no-fund @electron/osx-sign@2.7.2
@@ -141,35 +141,35 @@ sign_app_bundle "$APP"
 codesign --verify --deep --strict "$APP"
 echo "✓ 签名密封验证通过"
 
-DMG="packaging/out/StaffDeck-macos-${ARCH}.dmg"
+DMG="packaging/out/ZHERON-macos-${ARCH}.dmg"
 DMG_ROOT="packaging/out/dmg-root"
-DMG_BACKGROUND="packaging/build/staffdeck-dmg-background.png"
+DMG_BACKGROUND="packaging/build/zheron-dmg-background.png"
 rm -f "$DMG"
-rm -f "packaging/out/rw."*"StaffDeck-macos-${ARCH}.dmg" 2>/dev/null || true
+rm -f "packaging/out/rw."*"ZHERON-macos-${ARCH}.dmg" 2>/dev/null || true
 rm -rf "$DMG_ROOT"
 mkdir -p "$DMG_ROOT"
-ditto "$APP" "$DMG_ROOT/StaffDeck.app"
+ditto "$APP" "$DMG_ROOT/ZHERON.app"
 python3 packaging/make_dmg_background.py "$DMG_BACKGROUND"
 
 if command -v create-dmg >/dev/null 2>&1; then
-  LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 create-dmg --volname "StaffDeck" \
+  LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 create-dmg --volname "ZHERON" \
     --window-pos 120 100 --window-size 840 360 \
     --background "$DMG_BACKGROUND" \
     --icon-size 96 --text-size 13 \
-    --icon "StaffDeck.app" 230 180 \
-    --hide-extension "StaffDeck.app" \
+    --icon "ZHERON.app" 230 180 \
+    --hide-extension "ZHERON.app" \
     --app-drop-link 610 175 \
     --app-drop-link-name "Applications" \
-    --volicon "packaging/assets/staffdeck.icns" \
+    --volicon "packaging/assets/zheron.icns" \
     --no-internet-enable --overwrite \
     "$DMG" "$DMG_ROOT" \
-    || { ln -s /Applications "$DMG_ROOT/Applications"; hdiutil create -volname StaffDeck -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG"; }
+    || { ln -s /Applications "$DMG_ROOT/Applications"; hdiutil create -volname ZHERON -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG"; }
 else
   ln -s /Applications "$DMG_ROOT/Applications"
-  hdiutil create -volname StaffDeck -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG"
+  hdiutil create -volname ZHERON -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG"
 fi
 rm -rf "$DMG_ROOT"
-rm -f "packaging/out/rw."*"StaffDeck-macos-${ARCH}.dmg" 2>/dev/null || true
+rm -f "packaging/out/rw."*"ZHERON-macos-${ARCH}.dmg" 2>/dev/null || true
 
 if [ -n "$MAC_SIGN_ID" ]; then
   codesign --force --timestamp --sign "$MAC_SIGN_ID" "$DMG"

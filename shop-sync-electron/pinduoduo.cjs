@@ -76,7 +76,7 @@ async function runPinduoduo(request, config, profileSession, progress, { openWin
   };
   const home = new URL(config.homePath, config.origin);
   if (!allowed(home.href)) fail('拼多多商家后台地址配置无效');
-  const title = 'StaffDeck · 拼多多商家后台';
+  const title = 'ZHERON · 拼多多商家后台';
   const { window, contents } = openWindow(profileSession, login, title);
   const downloads = exporting ? beginDownload(profileSession, contents, request, [], (item, source) => {
     const chain = item.getURLChain();

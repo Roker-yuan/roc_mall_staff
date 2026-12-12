@@ -12,7 +12,7 @@ def test_runtime_log_path_uses_platform_user_data_directory(
 ) -> None:
     monkeypatch.setenv("ULTRARAG_DATA_DIR", str(tmp_path))
 
-    assert runtime_logging.runtime_log_path() == tmp_path / "logs" / "staffdeck.log"
+    assert runtime_logging.runtime_log_path() == tmp_path / "logs" / "zheron.log"
 
 
 def test_runtime_queue_drops_instead_of_blocking_when_full() -> None:
@@ -41,10 +41,10 @@ def test_runtime_logging_writes_and_rotates_diagnostics(monkeypatch, tmp_path: P
         runtime_logging.shutdown_runtime_logging()
 
         assert log_path.exists()
-        assert (log_path.parent / "staffdeck.log.1").exists()
+        assert (log_path.parent / "zheron.log.1").exists()
         combined_logs = "".join(
             path.read_text(encoding="utf-8")
-            for path in sorted(log_path.parent.glob("staffdeck.log*"))
+            for path in sorted(log_path.parent.glob("zheron.log*"))
         )
         assert "diagnostic-test-message" in combined_logs
         assert "user-asset-must-not-be-persisted" not in combined_logs

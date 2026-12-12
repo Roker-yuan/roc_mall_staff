@@ -37,7 +37,7 @@ def _read(root: Path):
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, TypeError) as exc:
-        raise StorageError("无法读取存储配置，请检查 StaffDeck 数据目录权限") from exc
+        raise StorageError("无法读取存储配置，请检查 ZHERON 数据目录权限") from exc
 
 
 def storage_directory(root: Path) -> Path:
@@ -54,7 +54,7 @@ def configure_storage(root: Path, directory: str | None) -> Path:
         target.mkdir(parents=True, exist_ok=True)
         # Test actual writes rather than relying on os.access (not reliable for ACLs).
         with tempfile.TemporaryFile(dir=target) as probe:
-            probe.write(b"StaffDeck storage probe")
+            probe.write(b"ZHERON storage probe")
             probe.flush()
     except OSError as exc:
         raise StorageError("无法写入此文件夹，请检查目录权限、磁盘空间或外接磁盘连接") from exc
@@ -74,7 +74,7 @@ def configure_storage(root: Path, directory: str | None) -> Path:
                 os.fsync(handle.fileno())
             os.replace(temporary, root / "storage.json")
         except OSError as exc:
-            raise StorageError("无法保存存储配置，请检查 StaffDeck 数据目录权限") from exc
+            raise StorageError("无法保存存储配置，请检查 ZHERON 数据目录权限") from exc
         finally:
             Path(temporary).unlink(missing_ok=True)
     return target

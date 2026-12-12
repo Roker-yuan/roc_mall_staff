@@ -745,7 +745,7 @@ def stop_packaged_worker() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="StaffDeck 店铺采集器")
+    parser = argparse.ArgumentParser(description="ZHERON 店铺采集器")
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--electron", help="Electron 可执行文件的完整路径")
     args = parser.parse_args()

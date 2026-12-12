@@ -121,10 +121,10 @@ Pop-Location
 
 $signingConfigured = Test-SigningConfigured
 if ($signingConfigured) {
-  Write-Host "Signing staffdeck.exe"
+  Write-Host "Signing zheron.exe"
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging\sign_windows.ps1 `
-    -FilePath packaging\out\staffdeck\staffdeck.exe
-  Assert-NativeCommandSucceeded "staffdeck.exe signing"
+    -FilePath packaging\out\zheron\zheron.exe
+  Assert-NativeCommandSucceeded "zheron.exe signing"
   $env:WINDOWS_SIGN_ENABLED = "1"
 } else {
   $env:WINDOWS_SIGN_ENABLED = "0"
@@ -134,7 +134,7 @@ if ($signingConfigured) {
 Write-Host "==> [4/6] Bundle the Python skill runtime and shop collection browser"
 & $buildPython packaging\fetch_runtime_python.py packaging\runtime_dl --expect-arch x86_64
 Assert-NativeCommandSucceeded "Python skill runtime download"
-Copy-Item -Recurse -Force packaging\runtime_dl\python packaging\out\staffdeck\runtime
+Copy-Item -Recurse -Force packaging\runtime_dl\python packaging\out\zheron\runtime
 if (-not $ElectronDist) {
   $electronProject = Join-Path $Repo 'shop-sync-electron'
   Push-Location $electronProject
@@ -153,17 +153,17 @@ if (-not $ElectronDist) {
 if (-not (Test-Path -LiteralPath (Join-Path $ElectronDist 'electron.exe') -PathType Leaf)) {
   throw "Electron for Windows is missing from $ElectronDist."
 }
-Copy-Item -Recurse -LiteralPath $ElectronDist -Destination packaging\out\staffdeck\shop-electron
+Copy-Item -Recurse -LiteralPath $ElectronDist -Destination packaging\out\zheron\shop-electron
 $env:STAFFDECK_SHOP_SYNC_EDITION = "0"
 if ($ShopSyncEdition) {
   $env:STAFFDECK_SHOP_SYNC_EDITION = "1"
-  Set-Content -LiteralPath packaging\out\staffdeck\staffdeck-profile.txt -Value 'StaffDeckShopSync' -Encoding ascii
+  Set-Content -LiteralPath packaging\out\zheron\zheron-profile.txt -Value 'ZHERONShopSync' -Encoding ascii
 }
 
 if ($Portable) {
   Write-Host "==> [5/6] Build the portable ZIP"
-  $archive = "packaging\out\StaffDeck-windows-x64-portable.zip"
-  tar.exe -a -cf $archive -C packaging\out staffdeck
+  $archive = "packaging\out\ZHERON-windows-x64-portable.zip"
+  tar.exe -a -cf $archive -C packaging\out zheron
   Assert-NativeCommandSucceeded "Portable ZIP build"
   Write-Host "==> [6/6] Portable artifact"
   Get-Item -LiteralPath $archive
@@ -182,14 +182,14 @@ if (-not $iscc) {
   throw "Inno Setup 6 was not found. Install it or set ISCC to the full path of ISCC.exe."
 }
 Write-Host "Using Inno Setup: $iscc"
-$unsignedInstaller = "packaging\out\StaffDeck-setup.exe"
+$unsignedInstaller = "packaging\out\ZHERON-setup.exe"
 if (Test-Path $unsignedInstaller) {
   Remove-Item -Force $unsignedInstaller
 }
 if ($signingConfigured) {
   $signScript = (Resolve-Path packaging\sign_windows.ps1).Path
   $signCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$signScript`" -FilePath `$f"
-  & "$iscc" "/Sstaffdeck=$signCommand" packaging\installer\ultrarag.iss
+  & "$iscc" "/Szheron=$signCommand" packaging\installer\ultrarag.iss
 } else {
   & "$iscc" packaging\installer\ultrarag.iss
 }
@@ -199,8 +199,8 @@ if (-not (Test-Path $unsignedInstaller)) {
 }
 
 Write-Host "==> [6/6] Name the release artifact"
-$out = if ($ShopSyncEdition) { "packaging\out\StaffDeck-ShopSync-windows-x64-setup.exe" }
-       else { "packaging\out\StaffDeck-windows-x64-setup.exe" }
+$out = if ($ShopSyncEdition) { "packaging\out\ZHERON-ShopSync-windows-x64-setup.exe" }
+       else { "packaging\out\ZHERON-windows-x64-setup.exe" }
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
 Move-Item -LiteralPath $unsignedInstaller -Destination $out
 if ($signingConfigured) {

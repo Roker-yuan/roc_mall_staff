@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '@/api/client';
 import { I18nProvider } from '@/i18n';
 import { useWorkspacePreferences } from '@/lib/workspace-preferences';
-import AboutStaffDeck from '@/components/AboutStaffDeck';
+import AboutProduct from '@/components/AboutProduct';
 import GeneralSettings from './GeneralSettings';
 
 vi.mock('@/api/client', () => ({ api: { get: vi.fn(), put: vi.fn() } }));
@@ -62,9 +62,9 @@ it('opens the existing version and update dialog from general settings', async (
   vi.mocked(api.get).mockImplementation(async path => path.endsWith('/preferences')
     ? { auto_download: false, can_configure: true }
     : { version: 'v0.1.9-beta.13', edition: 'development', can_update: false, latest: null });
-  render(<I18nProvider><GeneralSettings /><AboutStaffDeck /></I18nProvider>);
+  render(<I18nProvider><GeneralSettings /><AboutProduct /></I18nProvider>);
   await userEvent.click(screen.getByRole('button', { name: '版本与更新' }));
-  expect(await screen.findByRole('dialog', { name: 'StaffDeck' })).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: '知鹭 ZHERON' })).toBeTruthy();
   expect(await screen.findByText('v0.1.9-beta.13')).toBeTruthy();
 });
 

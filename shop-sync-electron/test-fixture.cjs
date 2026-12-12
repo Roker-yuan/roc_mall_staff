@@ -89,7 +89,7 @@ function alimamaFixture() {
         const name = document.getElementById('file-name').value;
         const start = document.getElementById('start-day').textContent;
         const end = document.getElementById('end-day').textContent;
-        if (!/^StaffDeck_[a-f0-9]+$/.test(name)) return;
+        if (!/^ZHERON_[a-f0-9]+$/.test(name)) return;
         localStorage.setItem('fixture-report', JSON.stringify({name, start, end}));
         dlg_fixture.hidden=true;
       }
@@ -127,7 +127,7 @@ app.on("web-contents-created", (_event, contents) => {
 
 app.whenReady().then(() => {
   const watchWorkspace = setInterval(() => {
-    if (BaseWindow.getAllWindows().some((window) => window.getTitle() === "StaffDeck · 千牛工作台" && window.isVisible())) {
+    if (BaseWindow.getAllWindows().some((window) => window.getTitle() === "ZHERON · 千牛工作台" && window.isVisible())) {
       writeFileSync(workspaceOpened, "");
       clearInterval(watchWorkspace);
     }

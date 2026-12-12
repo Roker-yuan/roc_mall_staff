@@ -21,7 +21,7 @@ def load_frameworks():
         import Quartz
         import Vision
     except ImportError as exc:
-        raise QuickAccountantError("Mac 千牛采集组件缺失，请安装新版 StaffDeck") from exc
+        raise QuickAccountantError("Mac 千牛采集组件缺失，请安装新版 ZHERON") from exc
     for module, symbols in (
         (
             ApplicationServices,
@@ -49,7 +49,7 @@ def load_frameworks():
         (Vision, ("VNRecognizeTextRequest", "VNImageRequestHandler")),
     ):
         if not all(hasattr(module, symbol) for symbol in symbols):
-            raise QuickAccountantError("Mac 千牛采集组件不完整，请安装新版 StaffDeck")
+            raise QuickAccountantError("Mac 千牛采集组件不完整，请安装新版 ZHERON")
     return ApplicationServices, AppKit, Quartz
 
 
@@ -232,8 +232,8 @@ class MacAX:
         self.ax, self.kit, self.quartz = load_frameworks()
         if not self.ax.AXIsProcessTrusted():
             raise QuickAccountantError(
-                "请在 macOS 系统设置 → 隐私与安全性 → 辅助功能中允许 StaffDeck，"
-                "然后重新打开 StaffDeck 并补跑。可视化兜底还需要首次授权屏幕录制"
+                "请在 macOS 系统设置 → 隐私与安全性 → 辅助功能中允许 ZHERON，"
+                "然后重新打开 ZHERON 并补跑。可视化兜底还需要首次授权屏幕录制"
             )
         self.workspace = self.kit.NSWorkspace.sharedWorkspace()
         self.application = None

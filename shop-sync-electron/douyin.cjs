@@ -94,8 +94,8 @@ async function runDouyin(request, config, profileSession, progress, { openWindow
       || !/^\d{4}-\d{2}-\d{2}$/.test(request.endDate))) fail("请选择有效的抖店报表和日期范围");
 
   const title = exporting
-    ? `StaffDeck · 抖店${report.title} · ${request.startDate} 至 ${request.endDate}`
-    : "StaffDeck · 抖店工作台";
+    ? `ZHERON · 抖店${report.title} · ${request.startDate} 至 ${request.endDate}`
+    : "ZHERON · 抖店工作台";
   const { window, contents } = openWindow(profileSession, login, title);
   // Platform date pickers need a rendered window to finish their animations.
   if (report?.automatic) window.showInactive();
@@ -187,7 +187,7 @@ async function runDouyin(request, config, profileSession, progress, { openWindow
         if (login) await accountLogin(contents);
         if (!login) fail("抖店登录已失效，请重新登录", "login_required");
         const hint = await smsLoginHint(contents);
-        window.setTitle(hint ? `StaffDeck · 抖店工作台 · ${hint}` : title);
+        window.setTitle(hint ? `ZHERON · 抖店工作台 · ${hint}` : title);
         await progress("waiting_scan");
         return null;
       }
@@ -197,7 +197,7 @@ async function runDouyin(request, config, profileSession, progress, { openWindow
       if (!binding && current.identity !== request.identity) {
         wrongShop = true;
         if (!login) fail("当前抖店与绑定店铺不一致，请重新登录原店铺", "login_required");
-        window.setTitle("StaffDeck · 抖店账号不匹配，请登录原店铺");
+        window.setTitle("ZHERON · 抖店账号不匹配，请登录原店铺");
         return null;
       }
       return current;

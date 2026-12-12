@@ -8,8 +8,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import galleryImage from "@/assets/onboarding-gallery.png";
-import profileImage from "@/assets/onboarding-profile.png";
+import BrandLogo from "@/components/BrandLogo";
 
 export const ONBOARDING_SEEN_KEY = "staffdeck_onboarding_guide_seen";
 
@@ -24,7 +23,6 @@ type GuideCard = {
 };
 
 type GuideStep = {
-  image: string;
   eyebrow: string;
   titleLines: string[];
   description: string;
@@ -37,8 +35,7 @@ const CARD_BADGE_CLASS =
 
 const STEPS: GuideStep[] = [
   {
-    image: galleryImage,
-    eyebrow: "欢迎使用 StaffDeck",
+    eyebrow: "欢迎使用 ZHERON",
     titleLines: ["数字员工", "全流程构建与管理平台"],
     description:
       "像招聘、培养、管理真人员工一样，构建你的数字员工团队。把重复的事情交给数字员工，让自己专注更重要的工作。",
@@ -61,7 +58,6 @@ const STEPS: GuideStep[] = [
     ],
   },
   {
-    image: profileImage,
     eyebrow: "核心概念",
     titleLines: ["三步搭建你的数字员工"],
     description: "先给它配大脑，再给它配能力，最后上岗对话。",
@@ -143,13 +139,20 @@ export default function OnboardingGuide() {
           {current.titleLines.join("")}
         </DialogTitle>
 
-        <div className="hidden h-[560px] bg-[#e9eef6] md:block">
-          <img
-            key={current.image}
-            src={current.image}
-            alt=""
-            className="size-full object-cover object-top-left"
-          />
+        <div className="hidden h-[560px] flex-col justify-between bg-[#edf4f1] p-10 md:flex">
+          <BrandLogo markSize={40} />
+          <div className="space-y-6">
+            <img src="/zheron-icon.png" alt="" className="mx-auto size-44 object-contain" />
+            <p className="text-2xl font-semibold tracking-tight text-[#153c3b]">让工作，从容有序</p>
+            <div className="space-y-3">
+              {current.cards.map((card) => (
+                <div key={card.title} className="rounded-xl border border-[#d6e5de] bg-white/80 px-5 py-4 text-sm text-[#38645a]">
+                  {card.title}
+                </div>
+              ))}
+            </div>
+          </div>
+          <p className="text-xs tracking-widest text-[#638077]">知鹭 ZHERON · 数字员工工作台</p>
         </div>
 
         <div className="relative flex h-[560px] flex-col justify-between bg-linear-to-b from-[#f9fcff] to-[#e3f1ff] px-[36px] pt-[10px] pb-[32px]">

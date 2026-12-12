@@ -91,7 +91,7 @@ async function runJD(request, config, profileSession, progress, { openWindow, be
   if (!binding && !request.identity) fail('请先扫码绑定京东店铺', 'login_required');
 
   const loginPage = (url) => trustedOrigin(url, config.loginOrigins);
-  const title = 'StaffDeck · 京麦工作台';
+  const title = 'ZHERON · 京麦工作台';
   const { window, contents, preferences } = openWindow(profileSession, login, title);
   const authWindows = new Set();
   let leaveOpen = false;

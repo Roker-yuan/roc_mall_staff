@@ -23,7 +23,7 @@ import QuickStartGuide, {
   QUICK_START_COMPLETED_EVENT,
   QUICK_START_SEEN_KEY,
 } from "./components/QuickStartGuide";
-import StaffdeckIcon from "./components/StaffdeckIcon";
+import ProductIcon from "./components/ProductIcon";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { EnterpriseRoute } from "./enums/routes";
 import {

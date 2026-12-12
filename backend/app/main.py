@@ -5,6 +5,7 @@ import sys
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session
+from app.branding import PRODUCT_CODE
 
 from app.api import (
     agents,
@@ -84,7 +85,7 @@ def on_shutdown() -> None:
 
 @app.get("/api/health", tags=["health"])
 def health() -> dict[str, str]:
-    return {"status": "ok", "app": "StaffDeck"}
+    return {"status": "ok", "app": PRODUCT_CODE}
 
 
 app.include_router(chat.router)

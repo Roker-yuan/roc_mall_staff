@@ -89,7 +89,7 @@ def _local_request(request: Request) -> bool:
 
 def _require_install_access(request: Request, user: CurrentUser) -> User:
     if not is_admin_user(user) or not _local_request(request) or not desktop_build().asset_name:
-        raise HTTPException(403, "请在 StaffDeck 桌面端使用管理员账号更新。")
+        raise HTTPException(403, "请在 ZHERON 桌面端使用管理员账号更新。")
     return user
 
 

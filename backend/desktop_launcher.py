@@ -14,13 +14,15 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-APP_NAME = "StaffDeck"
+from app.branding import PRODUCT_CODE, WINDOW_TITLE
+
+APP_NAME = PRODUCT_CODE
 APP_ID = "ai.staffdeck.desktop"
 DEFAULT_PORT_RANGE_START = 9826
 DEFAULT_PORT_RANGE_END = 9852
 _MACOS_DELEGATE_REF = None
 _MACOS_INSTANCE_LOCK_HANDLE = None
-STAFFDECK_ICON_PNG = ("packaging", "assets", "staffdeck.png")
+STAFFDECK_ICON_PNG = ("packaging", "assets", "zheron.png")
 
 
 def build_server_config() -> dict:
@@ -211,7 +213,7 @@ def _use_macos_dock_app() -> bool:
 
 
 def _activate_macos_instance() -> None:
-    subprocess.run(["/usr/bin/open", "-b", APP_ID, "staffdeck://open"], check=False, timeout=10)
+    subprocess.run(["/usr/bin/open", "-b", APP_ID, "zheron://open"], check=False, timeout=10)
 
 
 def _macos_desktop_origin_matches(target: str, origin: str, *, download: bool = False) -> bool:
@@ -270,7 +272,7 @@ def preload_server_app(cfg: dict) -> None:
 
 
 def _run_macos_dock_app(cfg: dict, url: str) -> int:
-    """Run the local service behind a native StaffDeck window."""
+    """Run the local service behind a native ZHERON window."""
     import AppKit
     import WebKit
     from Foundation import NSURL, NSURLRequest
@@ -320,10 +322,10 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
             self.dock_context_menu, self.dock_context_dock_item = self._build_control_menu()
             return self.dock_context_menu
 
-        def openStaffDeck_(self, _sender):  # noqa: N802
+        def openZHERON_(self, _sender):  # noqa: N802
             self._show_window()
 
-        def restartStaffDeck_(self, _sender):  # noqa: N802
+        def restartZHERON_(self, _sender):  # noqa: N802
             from app.shop_sync.worker import stop_packaged_worker
 
             stop_packaged_worker()
@@ -350,7 +352,7 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
             alert.addButtonWithTitle_("好")
             alert.runModal()
 
-        def quitStaffDeck_(self, _sender):  # noqa: N802
+        def quitZHERON_(self, _sender):  # noqa: N802
             AppKit.NSApplication.sharedApplication().terminate_(self)
 
         def _start_server(self) -> None:
@@ -372,7 +374,7 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
                 bounds, style, AppKit.NSBackingStoreBuffered, False,
             )
             self.window.setReleasedWhenClosed_(False)
-            self.window.setTitle_(APP_NAME)
+            self.window.setTitle_(WINDOW_TITLE)
             self.window.setContentMinSize_((760, 540))
             config = WebKit.WKWebViewConfiguration.alloc().init()
             self.web_view = WebKit.WKWebView.alloc().initWithFrame_configuration_(bounds, config)
@@ -395,7 +397,7 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
                 self.web_view.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(url + "/chat/")))
                 return
             alert = AppKit.NSAlert.alloc().init()
-            alert.setMessageText_("StaffDeck 本地服务启动失败")
+            alert.setMessageText_("ZHERON 本地服务启动失败")
             alert.setInformativeText_("请退出重试，或在用户数据目录的 logs 中查看启动日志。")
             alert.runModal()
 
@@ -440,7 +442,7 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
 
         def _record_page_load(self, loaded, error):
             if loaded and error is None:
-                logger.info("macOS desktop window loaded StaffDeck")
+                logger.info("macOS desktop window loaded ZHERON")
 
         def webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler_(  # noqa: N802
             self, _view, parameters, _frame, complete,
@@ -461,9 +463,9 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
             self, download, _response, filename, complete,
         ):
             directory = Path.home() / "Downloads"
-            name = Path(filename).name if filename else "StaffDeck-download"
+            name = Path(filename).name if filename else "ZHERON-download"
             if name in {"", ".", ".."}:
-                name = "StaffDeck-download"
+                name = "ZHERON-download"
             destination = directory / name
             counter = 1
             while destination.exists() or destination.is_symlink() or destination in self.download_destinations.values():
@@ -530,13 +532,13 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
             menu.addItem_(self._menu_item(f"版本：{version}", enabled=False))
             menu.addItem_(self._menu_item(f"端口：{cfg['port']}", enabled=False))
             menu.addItem_(AppKit.NSMenuItem.separatorItem())
-            menu.addItem_(self._menu_item(f"打开 {APP_NAME}", "openStaffDeck:"))
-            menu.addItem_(self._menu_item("重启服务", "restartStaffDeck:"))
+            menu.addItem_(self._menu_item(f"打开 {APP_NAME}", "openZHERON:"))
+            menu.addItem_(self._menu_item("重启服务", "restartZHERON:"))
             dock_item = self._menu_item(self._dock_toggle_title(), "toggleDockIcon:")
             menu.addItem_(dock_item)
             menu.addItem_(AppKit.NSMenuItem.separatorItem())
             menu.addItem_(self._menu_item(f"关于 {APP_NAME}", "showAbout:"))
-            menu.addItem_(self._menu_item(f"退出 {APP_NAME}", "quitStaffDeck:"))
+            menu.addItem_(self._menu_item(f"退出 {APP_NAME}", "quitZHERON:"))
             return menu, dock_item
 
         def _install_status_menu(self) -> None:
@@ -576,19 +578,21 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
 def _launch_windows_desktop() -> int:
     import ctypes
 
-    from app.paths import user_data_dir
+    from app.paths import compatible_data_directory, user_data_dir
 
     home = Path(sys.executable).parent
     electron = home / "shop-electron" / "electron.exe"
     shell = _resource_path("shop-sync-electron", "desktop.cjs")
     if not electron.is_file() or not shell:
         ctypes.windll.user32.MessageBoxW(
-            None, "安装目录缺少桌面组件，请重新安装 StaffDeck。", APP_NAME, 0x10,
+            None, "安装目录缺少桌面组件，请重新安装 ZHERON。", APP_NAME, 0x10,
         )
         return 1
-    profile_file = home / "staffdeck-profile.txt"
-    if profile_file.is_file() and profile_file.read_text(encoding="utf-8").strip() == "StaffDeckShopSync":
-        os.environ.setdefault("ULTRARAG_DATA_DIR", str(user_data_dir().with_name("StaffDeckShopSync")))
+    profile_file = home / "zheron-profile.txt"
+    if not profile_file.is_file():
+        profile_file = home / "staffdeck-profile.txt"
+    if profile_file.is_file() and profile_file.read_text(encoding="utf-8").strip() in {"ZHERONShopSync", "StaffDeckShopSync"}:
+        os.environ.setdefault("ULTRARAG_DATA_DIR", str(compatible_data_directory(user_data_dir().parent, shop_sync=True)))
     environment = os.environ.copy()
     environment.pop("ELECTRON_RUN_AS_NODE", None)
     desktop_route = "/enterprise/shop-sync" if profile_file.is_file() else "/chat/"

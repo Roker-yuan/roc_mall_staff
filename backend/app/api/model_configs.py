@@ -4,13 +4,13 @@ from dataclasses import replace
 from time import monotonic
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db import get_session
-from app.db.models import ModelConfig, User, utc_now
+from app.db.models import AgentModelBinding, ModelConfig, User, utc_now
 from app.llm import LLMClient, LLMError
 from app.llm.model_config_resolver import resolve_model_config_for_verification
 from app.llm.model_protocols import (
@@ -130,6 +130,30 @@ def create_model_config(
     _commit_or_conflict(db)
     db.refresh(row)
     return model_config_read(row)
+
+
+@router.delete("/{config_id}", status_code=204)
+def delete_model_config(
+    config_id: str,
+    tenant_id: str = Query(...),
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    ensure_tenant_admin(tenant_id, current_user)
+    row = _get_model_config(db, tenant_id, config_id)
+    if row.is_default:
+        raise HTTPException(409, "MODEL_CONFIG_IS_DEFAULT")
+    if row.verification_attempt_status == "verifying":
+        raise HTTPException(409, "MODEL_CONFIG_VERIFYING")
+    binding = db.exec(select(AgentModelBinding).where(
+        AgentModelBinding.tenant_id == tenant_id,
+        AgentModelBinding.model_config_id == config_id,
+    )).first()
+    if binding:
+        raise HTTPException(409, "MODEL_CONFIG_IN_USE")
+    db.delete(row)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.put("/{config_id}", response_model=ModelConfigRead)

@@ -79,9 +79,9 @@ const reportHint: Record<ReportSelection, string> = {
   [ShopReportKind.JDShangzhiProducts]: '按 SKU 汇总成交明细，归档商智原始文件。请选择截至昨天的 1 天、7 天或 30 天。',
   [ShopReportKind.JDOrders]: '按北京时间的下单时间采集全部订单状态，归档京麦原始文件。加密文件使用京麦提供的密码打开。',
   [ShopReportKind.JDShangzhiProductsSPU]: '按商品汇总各规格的成交指标。请选择截至昨天的 1 天、7 天或 30 天。',
-  [ShopReportKind.PinduoduoProducts]: '在数据中心的「商品数据」选定日期，下载商品经营报表。',
-  [ShopReportKind.PinduoduoPromotion]: '在推广后台按所选日期生成商品推广报表，再下载对应原文件。',
-  [ShopReportKind.PinduoduoFunds]: '在对账中心的「货款账户 → 货款明细」按所选日期查询并下载。',
+  [ShopReportKind.PinduoduoProducts]: '自动按所选日期查询商品经营数据、导出并校验归档。',
+  [ShopReportKind.PinduoduoPromotion]: '自动在推广后台按所选日期生成报表、下载并归档原文件。',
+  [ShopReportKind.PinduoduoFunds]: '自动在对账中心按所选日期查询货款明细、下载并归档。',
 };
 const tmallBindingSteps: Partial<Record<ShopBindingState, [string, number]>> = {
   [ShopBindingState.Queued]: ['等待采集器', 10],
@@ -396,10 +396,10 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
   const formValid = Boolean(startDate && endDate && startDate <= endDate && (!singleDayReport || startDate === endDate) && shangzhiRange);
   let selectedReportHint = reportHint[reportSelection];
   if (pinduoduo && reportSelection === ShopReportKind.Orders) {
-    selectedReportHint = '在「全部订单」按所选日期查询，批量导出时选择「对账报表」，然后下载。';
+    selectedReportHint = '自动筛选订单日期，选择对账报表、生成、下载并校验归档。';
   }
   if (pinduoduo && reportSelection === ShopReportKind.Refunds) {
-    selectedReportHint = '在售后工作台按申请时间查询，再批量导出并下载。';
+    selectedReportHint = '自动按售后申请日期筛选，批量导出、下载并校验归档。';
   }
 
   return (
@@ -520,7 +520,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-3">
             <Button type="submit" size="lg" disabled={!canCollect || !formValid} aria-describedby={`${platform}-report-hint`}>
               <FileDown aria-hidden="true" />
-              {pinduoduo ? '打开导出窗口' : douyin && reportSelection === ShopReportKind.Orders ? '自动采集订单'
+              {pinduoduo ? '自动采集报表' : douyin && reportSelection === ShopReportKind.Orders ? '自动采集订单'
                 : reportSelection === 'transactions' ? '同步订单和退款' : '采集所选报表'}
             </Button>
             <p id={`${platform}-report-hint`} className="min-w-44 flex-1 text-xs leading-relaxed text-muted-foreground">
@@ -553,7 +553,7 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
                 {task.status === ShopRunState.WaitingExportPassword && <p className="text-xs leading-relaxed text-muted-foreground">请在快计师弹窗输入导出密码并确认。</p>}
                 {task.status === ShopRunState.WaitingPlatformDownload && (
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    {pinduoduo ? '请在拼多多窗口核对店铺、报表类型和日期，下载后 ZHERON 会归档原文件。'
+                    {pinduoduo ? '正在自动生成、下载并归档报表。平台要求身份验证时，请在采集窗口完成，随后自动继续。'
                       : '请在抖店窗口完成下载验证，ZHERON 会继续下载并归档。'}
                   </p>
                 )}

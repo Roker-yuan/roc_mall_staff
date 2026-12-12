@@ -212,6 +212,11 @@ class GeneralSkillRunner:
         conversation_context: dict[str, object] | None = None,
         memory_context: list[dict[str, object]] | None = None,
     ) -> GeneralSkillRunResponse:
+        if (skill.runtime_config_json or {}).get("mode") == "reference":
+            return GeneralSkillReader().read(
+                skill, query, model_config,
+                conversation_context=conversation_context, memory_context=memory_context,
+            )
         trace: list[dict[str, Any]] = []
         max_attempts = max(1, min(max_attempts, GENERAL_SKILL_MAX_ATTEMPTS))
         _emit(trace, {"phase": "skill_loaded", "message": f"已加载通用技能 {skill.name}", "slug": skill.slug}, event_sink)

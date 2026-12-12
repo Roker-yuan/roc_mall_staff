@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, FlaskConical, LoaderCircle } from 'lucide-react';
+import { Check, FlaskConical, LoaderCircle, Trash2 } from 'lucide-react';
 
 import { api, TENANT_ID } from '../api/client';
 import type { EnterpriseAuthUser } from '../auth';
@@ -39,6 +39,10 @@ import { StatusBadge } from './scheduled-tasks/StatusBadge';
 import { useClientPagination } from '../hooks/useClientPagination';
 import type { ModelConfigRead } from '../types';
 import { OPEN_MODEL_CREATE_EVENT } from '@/components/QuickStartGuide';
+import {
+  AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogCancel,
+} from '@/components/ui/alert-dialog';
 
 const MODEL_PAGE_SIZE = 8;
 
@@ -70,6 +74,9 @@ const BLANK_MODEL_FORM: ModelForm = {
 
 function modelActionError(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : '';
+  if (message.includes('MODEL_CONFIG_IS_DEFAULT')) return '请先取消默认或将其他模型设为默认，再删除。';
+  if (message.includes('MODEL_CONFIG_IN_USE')) return '该模型正在被数字员工使用，请先在员工档案中更换模型，再删除。';
+  if (message.includes('MODEL_CONFIG_VERIFYING')) return '该模型正在测试，请等待测试结束后再删除。';
   if (message.includes('MODEL_DEFAULT_CONFLICT')) {
     return '默认模型状态已变化，请刷新后重试';
   }
@@ -96,6 +103,10 @@ export default function ModelsPage({
   const [selected, setSelected] = useState<ModelConfigRead | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ModelConfigRead | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
+  const [deleteError, setDeleteError] = useState('');
   const testingModelIdsRef = useRef(new Set<string>());
   const [testingModelIds, setTestingModelIds] = useState<Set<string>>(new Set());
   const [form, setForm] = useState<ModelForm>(BLANK_MODEL_FORM);
@@ -258,6 +269,24 @@ export default function ModelsPage({
     }
   }
 
+  async function deleteModel() {
+    if (!deleteTarget || deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await api.delete(`/api/enterprise/model-configs/${encodeURIComponent(deleteTarget.id)}?tenant_id=${encodeURIComponent(TENANT_ID)}`);
+      setDeleteTarget(null);
+      notify.success('模型配置已删除');
+      await load(false);
+    } catch (error) {
+      setDeleteError(modelActionError(error, '删除失败，请重试'));
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
+    }
+  }
+
   async function test(row: ModelConfigRead): Promise<boolean> {
     if (testingModelIdsRef.current.has(row.id)) return false;
     testingModelIdsRef.current.add(row.id);
@@ -311,6 +340,14 @@ export default function ModelsPage({
           <DropdownMenuItem className={MENU_ITEM_CLASS} disabled={isTesting} onSelect={() => void test(row)}>
             {isTesting ? <LoaderCircle className="animate-spin" /> : <FlaskConical />}
             {isTesting ? '正在测试' : '测试'}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className={cn(MENU_ITEM_CLASS, 'text-destructive focus:text-destructive')}
+            disabled={isTesting}
+            onSelect={() => { setDeleteError(''); setDeleteTarget(row); }}
+          >
+            <Trash2 />
+            删除
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -473,6 +510,28 @@ export default function ModelsPage({
           )}
         </div>
       </div>
+
+      <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => {
+        if (!open && !deletingRef.current) setDeleteTarget(null);
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除模型配置？</AlertDialogTitle>
+            <AlertDialogDescription>
+              确认删除「{deleteTarget?.name} · {deleteTarget?.model}」？删除后无法恢复，其在本机保存的 API Key 配置也会一并移除。服务商账户和历史对话将保留。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteTarget?.is_default && <p className="text-sm text-destructive">请先取消默认或将其他模型设为默认，再删除。</p>}
+          {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <UIButton variant="destructive" disabled={deleting || deleteTarget?.is_default} onClick={() => void deleteModel()}>
+              {deleting && <LoaderCircle className="size-4 animate-spin" />}
+              {deleting ? '正在删除…' : '确认删除'}
+            </UIButton>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={editorOpen} onOpenChange={(next) => !next && closeEditor()}>
         <DialogContent

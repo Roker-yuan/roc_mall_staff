@@ -126,7 +126,7 @@ describe('ShopSyncPage', () => {
     expect(api.post).toHaveBeenCalledWith('/api/enterprise/shop-sync/bindings?tenant_id=tenant&platform=pinduoduo');
     expect(await pinduoduo.findByText('请在拼多多商家后台登录要绑定的店铺')).toBeTruthy();
     expect(pinduoduo.getByRole('heading', { name: '发起采集' })).toBeTruthy();
-    expect(pinduoduo.getByRole<HTMLButtonElement>('button', { name: '打开导出窗口' }).disabled).toBe(true);
+    expect(pinduoduo.getByRole<HTMLButtonElement>('button', { name: '自动采集报表' }).disabled).toBe(true);
 
     await user.click(screen.getByRole('tab', { name: '天猫' }));
     await screen.findByRole('button', { name: '打开登录窗口' });

@@ -914,7 +914,25 @@ def test_native_pinduoduo_binding_reuses_the_verified_shop_session_and_archives_
         assert run["status"] == RunState.SUCCEEDED, run["error"]
         report = request(client, "GET", f"runs/{run_id}/reports/{kind}", params=params)
         assert report.status_code == 200
-        assert report.text == f"报表类型,金额\n{kind},15.25\n"
+        assert report.text == f"报表类型,开始日期,结束日期,金额\n{kind},{DATE_WINDOW['start_date']},{DATE_WINDOW['end_date']},15.25\n"
+
+
+def test_pinduoduo_restart_requeues_interrupted_report_without_manual_download(service):
+    _client, engine, root = service
+    with Session(engine) as db:
+        shop = ShopConnection(tenant_id="tenant", platform=ShopPlatform.PINDUODUO,
+                              shop_name="Recovery", shop_key="recovery", identity="pdd-recovery",
+                              login_state=LoginState.CONNECTED)
+        db.add(shop)
+        db.commit()
+        run = ShopRun(tenant_id="tenant", platform=ShopPlatform.PINDUODUO, connection_id=shop.profile_id, created_by="operator",
+                      start_date=date(2026, 12, 4), end_date=date(2026, 12, 4),
+                      report_kind=ReportKind.ORDERS, status=RunState.WAITING_PLATFORM_DOWNLOAD)
+        db.add(run)
+        db.commit()
+        ShopWorker(root, lambda _command: {}, {}, platform=ShopPlatform.PINDUODUO).recover(db)
+        db.refresh(run)
+        assert run.status == RunState.QUEUED
 
 
 @pytest.mark.skipif(not os.environ.get("STAFFDECK_TEST_ELECTRON"), reason="Requires Electron")

@@ -58,6 +58,8 @@ class ToolExecutor:
         ):
             return self._error(tool.name, "NOT_ALLOWED", "当前技能不允许调用该工具。")
 
+        if tool.tool_type == "builtin":
+            return self._execute_shop_analysis(tenant_id, agent_id, tool, tool_call.arguments)
         if (tool.tool_type or "http") == "mcp":
             return self._execute_mcp_tool(tool, tool_call.arguments)
         if (tool.tool_type or "http") != "http":
@@ -102,6 +104,32 @@ class ToolExecutor:
             )
         except Exception as exc:
             return self._error(tool.name, "EXECUTION_ERROR", str(exc))
+
+    def _execute_shop_analysis(self, tenant_id, agent_id, tool, arguments):
+        from app.db.models import AgentProfile, User
+        from app.db.operations_analyst_seed import SOURCE, CATALOG_TOOL, ANALYZE_TOOL
+        from app.paths import user_data_dir
+        from app.shop_sync.analysis import analyze, catalog
+
+        agent = self.db.get(AgentProfile, agent_id) if agent_id else None
+        owner = self.db.get(User, (agent.metadata_json or {}).get("owner_user_id")) if agent else None
+        if not (agent and agent.tenant_id == tenant_id and agent.status == "active"
+                and (agent.metadata_json or {}).get("builtin_role") == SOURCE
+                and owner and owner.tenant_id == tenant_id and owner.role == "admin"
+                and (tool.config_json or {}).get("builtin_role") == SOURCE):
+            return self._error(tool.name, "NOT_ALLOWED", "经营数据工具仅供管理员的内置经营分析师使用。")
+        try:
+            if tool.name == CATALOG_TOOL and arguments == {}:
+                data = catalog(self.db, tenant_id)
+            elif tool.name == ANALYZE_TOOL:
+                data = analyze(self.db, tenant_id, user_data_dir() / "shop-sync", arguments)
+            else:
+                return self._error(tool.name, "INVALID_ARGUMENTS", "内置工具或参数无效。")
+            return ToolResult(tool_name=tool.name, success=True, data=data, error=None)
+        except ValueError:
+            return self._error(tool.name, "INVALID_ARGUMENTS", "请使用可访问的店铺编号和连续 1 至 93 天的日期范围。")
+        except Exception:
+            return self._error(tool.name, "ANALYSIS_ERROR", "无法读取经营数据，请检查归档存储和采集记录。")
 
     def _execute_mcp_tool(self, tool: Tool, arguments: dict[str, Any]) -> ToolResult:
         try:

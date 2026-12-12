@@ -10,13 +10,14 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.api.model_configs import (
     _verification_probe_tokens,
     create_model_config,
+    delete_model_config,
     set_default_model_config,
     update_model_config,
 )
 from app.api.model_configs import (
     test_model_config as run_model_config_test,
 )
-from app.db.models import ModelConfig, Tenant, User
+from app.db.models import AgentModelBinding, ModelConfig, Tenant, User
 from app.llm.schemas import ModelConfigCreateRequest, ModelConfigUpdateRequest
 from app.security.encryption import encrypt_secret
 
@@ -38,6 +39,73 @@ def _admin() -> User:
         role="admin",
         password_hash="unused",
     )
+
+
+def test_delete_model_config_removes_credential_row_and_keeps_other_models(tmp_path):
+    with _db(tmp_path) as db:
+        row = ModelConfig(tenant_id="tenant_a", name="Old", model="old", api_key_encrypted=encrypt_secret("secret"))
+        other = ModelConfig(tenant_id="tenant_a", name="Keep", model="keep", api_key_encrypted=encrypt_secret("other"))
+        db.add(row); db.add(other); db.commit()
+        row_id, other_id = row.id, other.id
+        assert delete_model_config(row_id, "tenant_a", db, _admin()).status_code == 204
+        assert db.get(ModelConfig, row_id) is None
+        assert db.get(ModelConfig, other_id) is not None
+
+
+def test_delete_model_config_enforces_tenant_admin_and_usage_guards(tmp_path):
+    with _db(tmp_path) as db:
+        row = ModelConfig(tenant_id="tenant_a", name="Used", model="used", api_key_encrypted=encrypt_secret("secret"), is_default=True)
+        db.add(row); db.commit()
+        for tenant, user, expected in [
+            ("tenant_a", _admin().model_copy(update={"role": "member"}), 403),
+            ("other_tenant", _admin(), 403),
+            ("tenant_a", _admin(), 409),
+        ]:
+            try:
+                delete_model_config(row.id, tenant, db, user)
+                assert False, "Deletion must be rejected"
+            except HTTPException as exc:
+                assert exc.status_code == expected
+        row.is_default = False
+        row.verification_attempt_status = "verifying"
+        db.add(row); db.commit()
+        try:
+            delete_model_config(row.id, "tenant_a", db, _admin())
+            assert False
+        except HTTPException as exc:
+            assert exc.detail == "MODEL_CONFIG_VERIFYING"
+        row.verification_attempt_status = "idle"
+        db.add(row)
+        db.add(AgentModelBinding(tenant_id="tenant_a", agent_id="agent-a", model_config_id=row.id))
+        db.commit()
+        try:
+            delete_model_config(row.id, "tenant_a", db, _admin())
+            assert False
+        except HTTPException as exc:
+            assert exc.detail == "MODEL_CONFIG_IN_USE"
+        assert db.get(ModelConfig, row.id) is not None
+
+
+def test_delete_endpoint_returns_empty_204_and_is_not_repeatable(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.model_configs import router
+    from app.db import get_session
+    from app.security.auth import get_current_user
+
+    with _db(tmp_path) as db:
+        row = ModelConfig(tenant_id="tenant_a", name="Delete", model="old", api_key_encrypted=encrypt_secret("secret"))
+        db.add(row); db.commit()
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_session] = lambda: db
+        app.dependency_overrides[get_current_user] = _admin
+        client = TestClient(app)
+        url = f"/api/enterprise/model-configs/{row.id}?tenant_id=tenant_a"
+        response = client.delete(url)
+        assert response.status_code == 204
+        assert response.content == b""
+        assert client.delete(url).status_code == 404
 
 
 def test_new_model_config_is_never_enabled_or_default(tmp_path) -> None:

@@ -69,6 +69,9 @@ jobs:
       - name: Install frontend deps
         run: npm --prefix frontend-enterprise ci || npm --prefix frontend-enterprise install
 
+      - name: Verify autonomous Pinduoduo report controls
+        run: node --test shop-sync-electron/test-pinduoduo.cjs
+
       - name: macOS tools
         if: startsWith(matrix.os, 'macos')
         run: brew install create-dmg
@@ -167,6 +170,7 @@ jobs:
           resources="$GITHUB_WORKSPACE/packaging/out/ZHERON.app/Contents/Resources"
           "$resources/runtime/bin/python3" "$resources/shop-sync-mcp/mcp_stdio.py" --help
           .venv/bin/python -m pip install pytest
+          .venv/bin/python -m pytest tests/test_operations_analyst.py tests/test_staffdeck_seed.py -q
           .venv/bin/python -m pytest tests/test_macos_quick_accountant.py -q
           .venv/bin/python -m pytest tests/test_macos_visual.py -q
           .venv/bin/python -m pytest tests/test_report_storage.py tests/test_storage_migration.py -q
@@ -230,6 +234,16 @@ jobs:
               Stop-Process -Id $p.Id -Force
             }
           }
+
+      - name: Verify Windows built-in operating analyst
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $env:GITHUB_WORKSPACE 'backend'
+          & 'packaging/build/windows-venv/Scripts/python.exe' -m pip install pytest
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install test runner' }
+          & 'packaging/build/windows-venv/Scripts/python.exe' -m pytest backend/tests/test_operations_analyst.py backend/tests/test_staffdeck_seed.py -q
+          if ($LASTEXITCODE -ne 0) { throw 'Operating analyst verification failed' }
 
       - name: Upload verified installer directly to draft Release
         env:

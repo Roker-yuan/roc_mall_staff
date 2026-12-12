@@ -181,6 +181,8 @@ class ElectronBrowser:
             timeout = self.export_timeout if request["operation"] == "export" else 240
             if request.get("kind") == ReportKind.QUICK_ACCOUNTANT_ORDERS:
                 timeout = max(timeout, 540)
+            if request.get("platform") == ShopPlatform.PINDUODUO:
+                timeout = max(timeout, 900)
             deadline = time.monotonic() + timeout
             while (remaining := deadline - time.monotonic()) > 0:
                 if self.stop and self.stop.is_set():
@@ -239,7 +241,7 @@ class ShopWorker:
             ShopRun.platform == self.platform,
             ShopRun.status.in_((RunState.RUNNING, RunState.WAITING_EXPORT_PASSWORD, RunState.WAITING_PLATFORM_DOWNLOAD)),
         )):
-            if self.platform in {ShopPlatform.DOUYIN, ShopPlatform.PINDUODUO}:
+            if self.platform == ShopPlatform.DOUYIN:
                 run.status = RunState.FAILED
                 run.error = f"上次{platform_catalog()[self.platform].name}采集窗口已关闭，请补跑后下载报表"
             else:
@@ -571,11 +573,19 @@ class ShopWorker:
                 "operation": "export",
                 "kind": kind.value,
                 "runId": run.id,
+                "platform": self.platform.value,
                 "startDate": run.start_date.isoformat(),
                 "endDate": run.end_date.isoformat(),
                 "destination": directory,
                 "reportCheckpoint": str(checkpoint.resolve()),
             }
+            if self.platform == ShopPlatform.PINDUODUO:
+                login_settings = db.get(ShopLoginSettings, row.profile_id)
+                if login_settings and login_settings.username and login_settings.password_encrypted:
+                    command["credentials"] = {
+                        "username": login_settings.username,
+                        "password": unprotect_login_password(login_settings.password_encrypted, row),
+                    }
             if kind == ReportKind.QUICK_ACCOUNTANT_ORDERS:
                 def waiting_for_password(waiting: bool) -> None:
                     run.status = RunState.WAITING_EXPORT_PASSWORD if waiting else RunState.RUNNING
@@ -590,8 +600,14 @@ class ShopWorker:
                 def waiting_for_download(stage: str) -> None:
                     if stage == RunState.WAITING_PLATFORM_DOWNLOAD:
                         run.status = RunState.WAITING_PLATFORM_DOWNLOAD
-                        db.add(run)
-                        db.commit()
+                    elif self.platform == ShopPlatform.PINDUODUO and stage == "waiting_verification":
+                        run.error = "请在拼多多采集窗口完成身份验证，完成后将自动继续原任务"
+                    elif self.platform == ShopPlatform.PINDUODUO and stage == "verification_completed":
+                        run.error = None
+                    else:
+                        return
+                    db.add(run)
+                    db.commit()
 
                 result = self.browser({**command, "on_progress": waiting_for_download})
             else:

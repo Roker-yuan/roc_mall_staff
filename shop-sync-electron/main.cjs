@@ -703,6 +703,7 @@ function beginDownload(profileSession, contents, request, attachmentHosts = [], 
         if (error.message === "unsupported-download") fail("平台返回的报表格式不受支持或超过 25 MB");
         if (error.message === "download-failed") fail("报表下载中断，请补跑本次同步");
         if (blockedNavigation) fail(`报表请求打开采集范围以外的页面（${blockedNavigation}），未收到下载`);
+        if (request.platform === "pinduoduo") fail("拼多多报表生成或下载超时，已保留导出任务供恢复");
         fail(timeout === 35000 ? "点击导出后，Electron 未收到平台返回的报表附件" : "未收到报表文件，请补跑后在采集窗口完成下载");
       } finally {
         checking = false;

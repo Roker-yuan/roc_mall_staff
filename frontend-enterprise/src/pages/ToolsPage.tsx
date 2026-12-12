@@ -438,7 +438,7 @@ export default function ToolsPage({ currentUser, onLogout }: ToolPageProps = {})
           <IconMore className="size-3.5" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={MENU_CONTENT_CLASS}>
-          {canManageCurrentScope && !isMcpChild && (
+          {canManageCurrentScope && !isMcpChild && row.tool_type !== 'builtin' && (
             <DropdownMenuItem className={MENU_ITEM_CLASS} onSelect={() => navigate(`/enterprise/tools/${row.id}/edit`)}>
               <IconEdit />
               编辑
@@ -494,7 +494,7 @@ export default function ToolsPage({ currentUser, onLogout }: ToolPageProps = {})
       title: '类型',
       width: 90,
       render: (row) => (
-        <StatusBadge tone={row.tool_type === 'mcp' ? 'blue' : 'gray'}>{row.tool_type === 'mcp' ? 'MCP' : 'HTTP'}</StatusBadge>
+        <StatusBadge tone={row.tool_type === 'mcp' ? 'blue' : 'gray'}>{row.tool_type === 'builtin' ? '内置只读' : row.tool_type === 'mcp' ? 'MCP' : 'HTTP'}</StatusBadge>
       ),
     },
     {
@@ -626,7 +626,7 @@ export default function ToolsPage({ currentUser, onLogout }: ToolPageProps = {})
       </div>
       <div className="mt-[8px] flex flex-wrap items-center gap-[6px]">
         <StatusBadge tone="gray">{row.bucket || '未分桶'}</StatusBadge>
-        <StatusBadge tone={row.tool_type === 'mcp' ? 'blue' : 'gray'}>{row.tool_type === 'mcp' ? 'MCP' : 'HTTP'}</StatusBadge>
+        <StatusBadge tone={row.tool_type === 'mcp' ? 'blue' : 'gray'}>{row.tool_type === 'builtin' ? '内置只读' : row.tool_type === 'mcp' ? 'MCP' : 'HTTP'}</StatusBadge>
         <StatusBadge tone={row.enabled ? 'green' : 'gray'}>{row.enabled ? '已启用' : '已停用'}</StatusBadge>
       </div>
       <p className="mt-[8px] line-clamp-1 wrap-break-word text-[12px] text-[#858b9c]">
@@ -2140,6 +2140,7 @@ function schemaPropertyCount(schema: Record<string, unknown>): string {
 }
 
 function toolTypeLabel(tool: ToolRead): string {
+  if (tool.tool_type === 'builtin') return '内置只读';
   return tool.tool_type === 'mcp' ? 'MCP 服务' : 'HTTP 接口';
 }
 

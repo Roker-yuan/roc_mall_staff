@@ -949,6 +949,8 @@ def seed_demo_data(session: Session) -> None:
     session.flush()
     _publish_seeded_system_resources(session)
     seed_staffdeck_admin_gallery(session)
+    from app.db.operations_analyst_seed import seed_operations_analyst
+    seed_operations_analyst(session)
 
     default_model = session.exec(
         select(ModelConfig).where(

@@ -30,3 +30,15 @@ def test_stable_and_mac_only_releases_have_correct_installer_requirements(monkey
     monkeypatch.setenv("VERSION", "v0.2.0")
     assert "ZHERON-windows-x64-setup.exe" in release_assets.expected_installers("all")
     assert len(release_assets.expected_installers("macos")) == 2
+
+
+def test_unpublished_draft_uses_authenticated_list_instead_of_tag_endpoint(monkeypatch):
+    draft = {"id": 123, "tag_name": "v0.1.9-beta.18", "draft": True}
+    paths = []
+    def fake_api(method, path):
+        paths.append(path)
+        assert "/releases/tags/" not in path
+        return [draft]
+    monkeypatch.setattr(release_assets, "api", fake_api)
+    assert release_assets.find_release("repos/example/product", draft["tag_name"]) is draft
+    assert len(paths) == 1

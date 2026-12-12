@@ -28,6 +28,19 @@ def expected_installers(platforms: str) -> set[str]:
     return names
 
 
+def find_release(base: str, tag: str) -> dict | None:
+    # /releases/tags/{tag} only returns published releases. Draft builds must
+    # resolve through the authenticated list, before a tag has been created.
+    for page in range(1, 11):
+        batch = api("GET", base + f"/releases?per_page=100&page={page}")
+        found = next((item for item in batch if item["tag_name"] == tag), None)
+        if found is not None:
+            return found
+        if len(batch) < 100:
+            return None
+    raise RuntimeError("Release lookup exceeded its pagination limit")
+
+
 def verify_assets(release: dict, platforms: str) -> None:
     assets = {item["name"]: item for item in release["assets"]}
     expected = expected_installers(platforms)
@@ -54,8 +67,7 @@ def main() -> None:
     if action == "prepare":
         if api("GET", base).get("visibility") != "public":
             raise RuntimeError("Free build guard: release builds must run in a public repository")
-        releases = api("GET", base + "/releases?per_page=100")
-        release = next((item for item in releases if item["tag_name"] == tag), None)
+        release = find_release(base, tag)
         if release is None:
             notes = (Path(__file__).parent / "RELEASE_NOTES.md").read_text(encoding="utf-8")
             release = api("POST", base + "/releases", {
@@ -66,7 +78,9 @@ def main() -> None:
             raise RuntimeError("Refusing to overwrite a published release or a different source commit")
         print(f"Prepared draft {tag}; installers stay unpublished until all build checks pass")
         return
-    release = api("GET", base + "/releases/tags/" + tag)
+    release = find_release(base, tag)
+    if release is None:
+        raise RuntimeError("Prepared draft release was not found")
     if not release["draft"] or release["target_commitish"] != commit:
         raise RuntimeError("Release/source guard failed")
     if action == "upload":
@@ -81,7 +95,7 @@ def main() -> None:
             checksum = path.with_name(path.name + ".sha256")
             checksum.write_text(f"{digest}  {path.name}\n", encoding="ascii")
             subprocess.run(["gh", "release", "upload", tag, str(path), str(checksum), "--repo", repo], check=True)
-            current = api("GET", base + "/releases/tags/" + tag)
+            current = api("GET", base + "/releases/" + str(release["id"]))
             asset = next(a for a in current["assets"] if a["name"] == path.name)
             if asset.get("digest") != "sha256:" + digest or asset["size"] != path.stat().st_size:
                 raise RuntimeError("Uploaded installer checksum differs from the checked build")

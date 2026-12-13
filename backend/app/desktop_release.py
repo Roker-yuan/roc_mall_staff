@@ -101,7 +101,7 @@ def desktop_build() -> DesktopBuild:
 def _release_asset(release: dict, asset_name: str, root: str = ASSET_ROOT) -> ReleaseAsset | None:
     gitcode = root == GITCODE_ROOT
     if gitcode:
-        if release.get("release_status") not in ("pre", "release") or release.get("draft"):
+        if release.get("release_status") not in ("pre", "release", "latest", "none") or release.get("draft"):
             return None
     elif release.get("draft") is not False:
         return None

@@ -67,7 +67,10 @@ def test_gitcode_mirror_must_point_to_exact_commit(monkeypatch, tmp_path, source
         sync.sync_gitcode(source, sync.prepare(source, tmp_path))
 
 
-def test_gitcode_mirror_sync_and_attachment_verification(monkeypatch, tmp_path, source):
+@pytest.mark.parametrize("prerelease, status", [(True, "pre"), (False, "latest")])
+def test_gitcode_mirror_sync_and_attachment_verification(monkeypatch, tmp_path, source, prerelease, status):
+    if not prerelease:
+        source = {**source, "tag_name": "v0.2.1", "prerelease": False}
     files = sync.prepare(source, tmp_path)
     release = {**source, "assets": []}
     commits = iter([None, source["target_commitish"]])
@@ -79,6 +82,8 @@ def test_gitcode_mirror_sync_and_attachment_verification(monkeypatch, tmp_path, 
 
     def call(method, url, **kwargs):
         if method == "POST":
+            if url.endswith("/releases"):
+                assert kwargs["json"]["release_status"] == status
             operations.append(url.removeprefix(sync.GITCODE))
             return {}
         if url.endswith("upload_url"):

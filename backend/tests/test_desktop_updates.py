@@ -271,6 +271,9 @@ def test_multi_channel_priority_and_failover(monkeypatch):
 def test_gitcode_requires_verified_attachment():
     root = releases.GITCODE_ROOT
     item = feed_item("v0.1.9-beta.20", root)
+    stable = feed_item("v0.2.1", root)
+    for status in ("latest", "none"):
+        assert releases._release_asset({**stable, "release_status": status}, WINDOWS, root).tag == "v0.2.1"
     for change in ({"type": "source"}, {"digest": None}, {"browser_download_url": "https://gitcode.com/elsewhere"}):
         assert releases._release_asset({**item, "assets": [{**item["assets"][0], **change}]}, WINDOWS, root) is None
     assert releases._release_asset({**item, "release_status": "draft"}, WINDOWS, root) is None

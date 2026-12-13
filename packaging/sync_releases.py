@@ -144,7 +144,7 @@ def sync_gitcode(source, files):
         call("POST", GITCODE + "/releases", headers=headers, json={
             "tag_name": tag, "target_commitish": commit, "name": source["name"],
             "body": source["body"], "prerelease": source["prerelease"],
-            "release_status": "pre" if source["prerelease"] else "release",
+            "release_status": "pre" if source["prerelease"] else "latest",
         })
     else:
         response.raise_for_status()

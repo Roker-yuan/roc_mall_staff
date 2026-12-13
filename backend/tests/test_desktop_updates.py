@@ -227,3 +227,72 @@ def test_rebrand_accepts_previous_release_asset(monkeypatch):
         asset = releases.latest_release(WINDOWS)
         assert asset is not None
         assert asset.name == "StaffDeck-ShopSync-windows-x64-setup.exe"
+
+
+def feed_item(tag, root):
+    item = github_release(tag)
+    package = item["assets"][0]
+    package["browser_download_url"] = f"{root}/{tag}/{WINDOWS}"
+    if root == releases.GITCODE_ROOT:
+        item.pop("draft")
+        item["release_status"] = "pre"
+        package.pop("state")
+        package["type"] = "attach"
+    return item
+
+
+def test_multi_channel_priority_and_failover(monkeypatch):
+    tag = "v0.1.9-beta.20"
+    endpoints = {url: [feed_item(tag, root)] for url, root in releases.CHANNELS}
+    gitcode, project, legacy = [url for url, _ in releases.CHANNELS]
+    endpoints[gitcode].insert(0, feed_item("v0.1.9-beta.12", releases.GITCODE_ROOT))
+
+    def respond(request):
+        url = str(request.url).split("?")[0]
+        return httpx.Response(200, json=endpoints[url]) if url in endpoints else httpx.Response(503)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(releases.httpx, "get", client.get)
+        best = releases.latest_release(WINDOWS)
+        assert best.tag == tag and best.url.startswith(releases.GITCODE_ROOT)
+        assert len(best.mirrors) == 2
+        endpoints[gitcode][1]["assets"][0]["size"] += 1
+        with pytest.raises(releases.UpdateError, match="不一致"):
+            releases.latest_release(WINDOWS)
+        endpoints[gitcode].pop()
+        assert releases.latest_release(WINDOWS).url.startswith(releases.PROJECT_ROOT)
+        del endpoints[gitcode], endpoints[project]
+        assert releases.latest_release(WINDOWS).url.startswith(releases.ASSET_ROOT)
+        del endpoints[legacy]
+        with pytest.raises(releases.UpdateError, match="网络"):
+            releases.latest_release(WINDOWS)
+
+
+def test_gitcode_requires_verified_attachment():
+    root = releases.GITCODE_ROOT
+    item = feed_item("v0.1.9-beta.20", root)
+    for change in ({"type": "source"}, {"digest": None}, {"browser_download_url": "https://gitcode.com/elsewhere"}):
+        assert releases._release_asset({**item, "assets": [{**item["assets"][0], **change}]}, WINDOWS, root) is None
+    assert releases._release_asset({**item, "release_status": "draft"}, WINDOWS, root) is None
+
+
+def test_download_retries_verified_mirror(monkeypatch, tmp_path):
+    root = releases.GITCODE_ROOT
+    asset = releases._release_asset(feed_item("v0.1.9-beta.20", root), WINDOWS, root)
+    mirror = asset.url.replace(root, releases.PROJECT_ROOT)
+    asset = replace(asset, mirrors=(mirror,))
+    seen = []
+
+    def respond(request):
+        seen.append(request.url.host)
+        if request.url.host == "gitcode.com":
+            return httpx.Response(302, headers={"Location": "https://file-cdn.gitcode.com/test"})
+        if request.url.host == "file-cdn.gitcode.com":
+            return httpx.Response(503)
+        return httpx.Response(200, content=INSTALLER)
+
+    client_class = httpx.Client
+    monkeypatch.setattr(releases.httpx, "Client", lambda **kw: client_class(transport=httpx.MockTransport(respond), **kw))
+    releases.download_installer(asset, tmp_path / WINDOWS, lambda _: None)
+    assert seen == ["gitcode.com", "file-cdn.gitcode.com", "github.com"]
+    assert releases.verified_installer(tmp_path / WINDOWS, asset)

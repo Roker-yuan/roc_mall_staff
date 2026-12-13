@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, RefreshCw } from 'lucide-react';
+import { ChevronRight, Download, ExternalLink, RefreshCw } from 'lucide-react';
 
 import { api, ApiError } from '@/api/client';
 import BrandLogo, { type BrandLogoProps } from '@/components/BrandLogo';
@@ -9,7 +9,8 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
-import { Switch } from '@/components/ui/switch';
+import { Link } from 'react-router-dom';
+import { EnterpriseRoute } from '@/enums/routes';
 import { notify } from '@/components/ui/app-toast';
 import { cn } from '@/lib/utils';
 import { OPEN_ABOUT_EVENT, useUpdatePreferences } from '@/hooks/use-update-preferences';
@@ -53,7 +54,7 @@ export default function AboutProduct({ markOnly, wordmarkClassName }: Pick<Brand
   const [error, setError] = useState('');
   const [opened, setOpened] = useState(false);
   const checkInProgress = useRef(false);
-  const { preferences, savingPreference, preferenceError, loadPreferences, toggleAutoDownload } = useUpdatePreferences();
+  const { preferences, loadPreferences } = useUpdatePreferences();
 
   const check = useCallback(async () => {
     if (checkInProgress.current) return;
@@ -194,19 +195,14 @@ export default function AboutProduct({ markOnly, wordmarkClassName }: Pick<Brand
             </div>
           </dl>
 
-          <div className="flex items-start justify-between gap-5 rounded-xl border border-[#e6eaf0] px-3.5 py-3.5">
-            <div className="space-y-1.5">
-              <label htmlFor="auto-download-updates" className="cursor-pointer text-sm font-medium">自动下载更新</label>
-              <p id="auto-download-description" className="text-xs leading-relaxed text-muted-foreground">
-                开启后在后台检查并下载新版，安装前会提醒你。
-              </p>
-            </div>
-            <Switch id="auto-download-updates" aria-describedby="auto-download-description"
-              checked={preferences?.auto_download ?? false}
-              disabled={!preferences?.can_configure || savingPreference}
-              onCheckedChange={enabled => void toggleAutoDownload(enabled)} />
-          </div>
-          {preferenceError && <p role="alert" className="text-xs text-destructive">{preferenceError}</p>}
+          <Link
+            to={`${EnterpriseRoute.Settings}#application-updates`}
+            onClick={() => setOpen(false)}
+            className="inline-flex w-fit items-center gap-1 rounded text-xs text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            前往通用设置管理自动下载更新
+            <ChevronRight aria-hidden="true" className="size-3.5" />
+          </Link>
           <div className="space-y-2 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
             {checking && <p>正在检查更新…</p>}
             {!checking && info?.message && <p>{info.edition === 'development' ? '开发版随本地代码更新，安装版支持在线更新。' : info.message}</p>}

@@ -303,6 +303,21 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
             self._install_main_menu()
             self._create_window()
             self._start_server()
+            self.showPermissions_(None)
+
+        def showPermissions_(self, sender):
+            try:
+                from app.macos_permissions import PermissionGuide
+
+                if not hasattr(self, "permission_guide"):
+                    self.permission_guide = PermissionGuide(self.restartZHERON_)
+                self.permission_guide.show(automatic=sender is None)
+            except Exception:
+                logger.exception("无法打开 Mac 采集权限引导")
+                if sender is not None:
+                    alert = AppKit.NSAlert.alloc().init()
+                    alert.setMessageText_("请在系统设置的「隐私与安全性」中开启辅助功能和屏幕录制")
+                    alert.runModal()
 
         def handleGetURLEvent_withReplyEvent_(self, _event, _reply_event):  # noqa: N802
             self._show_window()
@@ -492,6 +507,7 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
             menu_bar = AppKit.NSMenu.alloc().init()
             app_menu_item = AppKit.NSMenuItem.alloc().init()
             app_menu = AppKit.NSMenu.alloc().initWithTitle_(APP_NAME)
+            app_menu.addItem_(self._menu_item("采集权限…", "showPermissions:"))
             app_menu.addItemWithTitle_action_keyEquivalent_(f"退出 {APP_NAME}", "terminate:", "q")
             app_menu_item.setSubmenu_(app_menu)
             menu_bar.addItem_(app_menu_item)
@@ -533,6 +549,7 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
             menu.addItem_(self._menu_item(f"端口：{cfg['port']}", enabled=False))
             menu.addItem_(AppKit.NSMenuItem.separatorItem())
             menu.addItem_(self._menu_item(f"打开 {APP_NAME}", "openZHERON:"))
+            menu.addItem_(self._menu_item("采集权限…", "showPermissions:"))
             menu.addItem_(self._menu_item("重启服务", "restartZHERON:"))
             dock_item = self._menu_item(self._dock_toggle_title(), "toggleDockIcon:")
             menu.addItem_(dock_item)

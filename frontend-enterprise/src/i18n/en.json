@@ -2129,7 +2129,7 @@
   "设置保存失败，请重试。": "Unable to save preferences. Try again.",
   "查看更新": "View update",
   "本地开发版": "Local development build",
-  "开启后在后台检查并下载新版，安装前会提醒你。": "Check for and download updates in the background. You will be notified before installation.",
+  "前往通用设置管理自动下载更新": "Manage automatic downloads in General Settings",
   "开发版随本地代码更新，安装版支持在线更新。": "Development builds follow local code changes. Installed releases support online updates.",
   "MCP 接入": "MCP connections",
   "还没有可用模型，配置后数字员工才能调用模型": "Configure a model to enable digital employees.",

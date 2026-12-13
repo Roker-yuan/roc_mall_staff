@@ -8,8 +8,9 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -23,7 +24,17 @@ from app.branding import RELEASE_METADATA
 REPOSITORY = "Roker-yuan/roc_staff_downloads"
 RELEASES_URL = f"https://api.github.com/repos/{REPOSITORY}/releases"
 ASSET_ROOT = f"https://github.com/{REPOSITORY}/releases/download"
-DOWNLOAD_HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+GITCODE_REPO = "Roker_966/roc_mall_staff"
+GITCODE_ROOT = f"https://gitcode.com/{GITCODE_REPO}/releases/download"
+PROJECT_REPO = "Roker-yuan/roc_mall_staff"
+PROJECT_ROOT = f"https://github.com/{PROJECT_REPO}/releases/download"
+CHANNELS = (
+    (f"https://api.gitcode.com/api/v5/repos/{GITCODE_REPO}/releases", GITCODE_ROOT),
+    (f"https://api.github.com/repos/{PROJECT_REPO}/releases", PROJECT_ROOT),
+    (RELEASES_URL, ASSET_ROOT),
+)
+DOWNLOAD_HOSTS = {"gitcode.com", "file-cdn.gitcode.com", "file.gitcode.com",
+                  "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 MAX_INSTALLER_BYTES = 1024**3
 
 
@@ -62,6 +73,7 @@ class ReleaseAsset:
     sha256: str
     published_at: str | None
     prerelease: bool
+    mirrors: tuple[str, ...] = ()
 
 
 @lru_cache(maxsize=1)
@@ -86,8 +98,12 @@ def desktop_build() -> DesktopBuild:
     return DesktopBuild("", "development")
 
 
-def _release_asset(release: dict, asset_name: str) -> ReleaseAsset | None:
-    if release.get("draft") is not False:
+def _release_asset(release: dict, asset_name: str, root: str = ASSET_ROOT) -> ReleaseAsset | None:
+    gitcode = root == GITCODE_ROOT
+    if gitcode:
+        if release.get("release_status") not in ("pre", "release") or release.get("draft"):
+            return None
+    elif release.get("draft") is not False:
         return None
     tag = release.get("tag_name")
     if not isinstance(tag, str) or not re.fullmatch(r"[vV]?\d[0-9A-Za-z.+-]{0,62}", tag):
@@ -99,39 +115,62 @@ def _release_asset(release: dict, asset_name: str) -> ReleaseAsset | None:
     assets = release.get("assets")
     if not isinstance(assets, list):
         return None
-    url = f"{ASSET_ROOT}/{tag}/{asset_name}"
+    url = f"{root}/{tag}/{asset_name}"
     for asset in assets:
-        if not isinstance(asset, dict) or asset.get("name") != asset_name or asset.get("state") != "uploaded":
+        if not isinstance(asset, dict) or asset.get("name") != asset_name:
+            continue
+        if not (asset.get("type") == "attach" if gitcode else asset.get("state") == "uploaded"):
             continue
         digest, size = asset.get("digest"), asset.get("size")
         if (asset.get("browser_download_url") != url or type(size) is not int or not 0 < size <= MAX_INSTALLER_BYTES
                 or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
             continue
-        published = release.get("published_at")
+        published = release.get("published_at") or release.get("created_at")
         return ReleaseAsset(tag, version, asset_name, url, size, digest[7:],
                             published if isinstance(published, str) else None, bool(release.get("prerelease")))
     return None
 
 
-def latest_release(asset_name: str) -> ReleaseAsset | None:
-    try:
-        response = httpx.get(RELEASES_URL, params={"per_page": 30}, timeout=10,
-                             headers={"Accept": "application/vnd.github+json", "User-Agent": "ZHERON-Updater"})
-        response.raise_for_status()
-        releases = response.json()
-        if not isinstance(releases, list):
-            raise TypeError("expected a list of releases")
-    except (httpx.HTTPError, TypeError, ValueError) as exc:
-        raise UpdateError("暂时无法获取发布信息，请检查网络后重试。") from exc
-    # The previous public feed remains valid during the rename. Prefer the new
-    # filename at equal version, while still recognizing verified older packages.
+def _channel_latest(channel: tuple[str, str], asset_name: str) -> ReleaseAsset | None:
+    endpoint, root = channel
+    response = httpx.get(endpoint, params={"per_page": 100}, timeout=5,
+                         headers={"Accept": "application/json", "User-Agent": "ZHERON-Updater"})
+    response.raise_for_status()
+    releases = response.json()
+    if not isinstance(releases, list):
+        raise ValueError("Invalid releases response")
     names = [asset_name]
     if asset_name.startswith("ZHERON-"):
         names.append("StaffDeck-" + asset_name.removeprefix("ZHERON-"))
-    candidates = (_release_asset(release, name) for release in releases
+    candidates = (_release_asset(release, name, root) for release in releases
                   if isinstance(release, dict) for name in names)
     return max((item for item in candidates if item is not None),
                key=lambda asset: (asset.version, asset.name == asset_name), default=None)
+
+
+def latest_release(asset_name: str) -> ReleaseAsset | None:
+    candidates = []
+    failures = 0
+    # Resolve in priority order, independent of network timing or feed order.
+    with ThreadPoolExecutor(max_workers=len(CHANNELS)) as pool:
+        checks = [pool.submit(_channel_latest, channel, asset_name) for channel in CHANNELS]
+        for check in checks:
+            try:
+                item = check.result()
+            except (httpx.HTTPError, ValueError, TypeError):
+                failures += 1
+                continue
+            if item:
+                candidates.append(item)
+    if not candidates:
+        if failures:
+            raise UpdateError("暂时无法获取发布信息，请检查网络后重试。")
+        return None
+    best = max(candidates, key=lambda item: (item.version, item.name == asset_name))
+    peers = [item for item in candidates if item.version == best.version and item.name == best.name]
+    if any((item.size, item.sha256) != (best.size, best.sha256) for item in peers):
+        raise UpdateError("不同发布渠道的安装包校验信息不一致，已暂停更新。")
+    return replace(best, mirrors=tuple(item.url for item in peers if item.url != best.url))
 
 
 def verified_installer(path: Path, asset: ReleaseAsset) -> bool:
@@ -167,6 +206,20 @@ def _asset_response(client: httpx.Client, url: str, offset: int) -> Iterator[htt
 
 
 def download_installer(asset: ReleaseAsset, destination: Path, progress: Callable[[int], None]) -> None:
+    urls = (asset.url, *asset.mirrors)
+    for index, url in enumerate(urls):
+        last = index == len(urls) - 1
+        try:
+            _download_from(url, asset, destination, progress, last=last)
+            return
+        except UpdateError:
+            if last:
+                raise
+            progress(0)
+
+
+def _download_from(url: str, asset: ReleaseAsset, destination: Path,
+                   progress: Callable[[int], None], *, last: bool) -> None:
     partial = destination.with_suffix(".part")
     try:
         if verified_installer(destination, asset):
@@ -180,7 +233,7 @@ def download_installer(asset: ReleaseAsset, destination: Path, progress: Callabl
         with httpx.Client(timeout=30, headers=headers) as client, partial.open("xb") as output:
             for attempt in range(4):
                 try:
-                    with _asset_response(client, asset.url, received) as response:
+                    with _asset_response(client, url, received) as response:
                         if received and response.status_code == 200:
                             output.seek(0)
                             output.truncate()
@@ -201,7 +254,7 @@ def download_installer(asset: ReleaseAsset, destination: Path, progress: Callabl
                 except httpx.TransportError:
                     if received == asset.size:
                         break
-                    if attempt == 3:
+                    if attempt == 3 or (not received and not last):
                         raise
                 else:
                     break

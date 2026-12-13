@@ -2,6 +2,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { api } from '@/api/client';
 import { I18nProvider } from '@/i18n';
 import { useWorkspacePreferences } from '@/lib/workspace-preferences';
@@ -18,7 +19,7 @@ function Probe() {
   const { preferences } = useWorkspacePreferences();
   return <output aria-label="有效偏好">{preferences.collectionDays}/{preferences.historyPageSize}</output>;
 }
-function setup() { return render(<I18nProvider><GeneralSettings /><Probe /></I18nProvider>); }
+function setup() { return render(<MemoryRouter><I18nProvider><GeneralSettings /><Probe /></I18nProvider></MemoryRouter>); }
 async function choose(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
   screen.getByRole('combobox', { name: label }).focus();
   await user.keyboard('{Enter}');
@@ -62,10 +63,15 @@ it('opens the existing version and update dialog from general settings', async (
   vi.mocked(api.get).mockImplementation(async path => path.endsWith('/preferences')
     ? { auto_download: false, can_configure: true }
     : { version: 'v0.1.9-beta.13', edition: 'development', can_update: false, latest: null });
-  render(<I18nProvider><GeneralSettings /><AboutProduct /></I18nProvider>);
+  render(<MemoryRouter><I18nProvider><GeneralSettings /><AboutProduct /></I18nProvider></MemoryRouter>);
+  const scroll = vi.fn();
+  screen.getByRole('heading', { name: '应用更新' }).scrollIntoView = scroll;
   await userEvent.click(screen.getByRole('button', { name: '版本与更新' }));
   expect(await screen.findByRole('dialog', { name: '知鹭 ZHERON' })).toBeTruthy();
   expect(await screen.findByText('v0.1.9-beta.13')).toBeTruthy();
+  await userEvent.click(screen.getByRole('link', { name: '前往通用设置管理自动下载更新' }));
+  expect(scroll).toHaveBeenCalled();
+  expect(screen.getByRole('switch', { name: '自动下载更新' })).toBeTruthy();
 });
 
 it('does not enable unsupported desktop updates', async () => {

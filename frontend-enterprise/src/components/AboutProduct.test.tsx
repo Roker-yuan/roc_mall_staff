@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { MemoryRouter } from 'react-router-dom';
 import { api } from '@/api/client';
 import AboutProduct from './AboutProduct';
 import { notify } from '@/components/ui/app-toast';
@@ -27,7 +28,7 @@ it('shows compatible releases from the sidebar and opens the installer after ver
     return { opened: true };
   });
   const user = userEvent.setup();
-  render(<AboutProduct />);
+  render(<MemoryRouter><AboutProduct /></MemoryRouter>);
 
   await user.click(screen.getByRole('button', { name: '关于 ZHERON 和更新' }));
   expect(await screen.findByRole('dialog', { name: '知鹭 ZHERON' })).toBeTruthy();
@@ -42,18 +43,20 @@ it('shows compatible releases from the sidebar and opens the installer after ver
 });
 
 
-it('saves auto download preference without opening an installer', async () => {
+it('links to general settings without duplicating the auto-download switch', async () => {
   vi.mocked(api.get).mockImplementation(async path => {
     if (path.endsWith('/preferences')) return { auto_download: false, can_configure: true };
     return { version:'v0.1.9-beta.2',edition:'macos',can_update:true,latest:null };
   });
-  vi.mocked(api.put).mockResolvedValue({ auto_download:true, can_configure:true });
   const user = userEvent.setup();
-  render(<AboutProduct />);
+  render(<MemoryRouter><AboutProduct /></MemoryRouter>);
   await user.click(screen.getByRole('button', {name:'关于 ZHERON 和更新'}));
-  const toggle = await screen.findByRole('switch', {name:'自动下载更新'});
-  await user.click(toggle);
-  expect(api.put).toHaveBeenCalledWith('/api/desktop-updates/preferences', {auto_download:true});
+  expect(screen.queryByRole('switch')).toBeNull();
+  const link = screen.getByRole('link', { name: '前往通用设置管理自动下载更新' });
+  expect(link.getAttribute('href')).toBe('/enterprise/settings#application-updates');
+  await user.click(link);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.put).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
 });
 
@@ -61,7 +64,7 @@ it('announces a completed background download while the version dialog is closed
   vi.mocked(api.get).mockImplementation(async path => path.endsWith('/preferences')
     ? {auto_download:true,can_configure:true}
     : {version:'v0.1.9-beta.3',status:'ready',received:4,total:4,message:null});
-  render(<AboutProduct />);
+  render(<MemoryRouter><AboutProduct /></MemoryRouter>);
   await vi.waitFor(() => expect(notify.info).toHaveBeenCalled(), {timeout:2500});
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(api.post).not.toHaveBeenCalled();

@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpRight, CalendarDays, Check, Globe2, ListFilter, RefreshCw, Settings2 } from 'lucide-react';
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui';
 import { Switch } from '@/components/ui/switch';
@@ -17,6 +18,12 @@ function SettingRow({ icon, title, description, children }: { icon: ReactNode; t
 }
 
 export default function GeneralSettings() {
+  const location = useLocation();
+  useEffect(() => {
+    if (location.hash === '#application-updates') {
+      document.getElementById('application-updates')?.scrollIntoView({ block: 'center' });
+    }
+  }, [location]);
   const { locale, setLocale } = useI18n();
   const { preferences, update } = useWorkspacePreferences();
   const { preferences: updates, preferenceError, savingPreference, loadPreferences, toggleAutoDownload } = useUpdatePreferences();

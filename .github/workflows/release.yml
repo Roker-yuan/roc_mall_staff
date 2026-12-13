@@ -261,3 +261,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 packaging/release_assets.py finalize
+
+  sync-channels:
+    needs: release
+    if: github.repository == 'Roker-yuan/roc_mall_staff'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check for dedicated channel credentials
+        id: access
+        env:
+          DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          if [[ -n "$DOWNLOADS_TOKEN" && -n "$GITCODE_TOKEN" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Channel tokens not configured. Use packaging/sync_releases.py locally for $VERSION."
+          fi
+      - uses: actions/setup-python@v7
+        if: steps.access.outputs.enabled == 'true'
+        with:
+          python-version: '3.13'
+      - if: steps.access.outputs.enabled == 'true'
+        run: python -m pip install httpx==0.28.1
+      - name: Verify and mirror desktop installers
+        if: steps.access.outputs.enabled == 'true'
+        env:
+          DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: python packaging/sync_releases.py "$VERSION"

@@ -136,12 +136,15 @@ def test_navigation_does_not_click_an_unrelated_parent_action():
     driver.ax.AXUIElementPerformAction.assert_not_called()
 
 
-def test_native_app_opens_through_service_and_my_apps_without_windows_search(tmp_path):
+def test_native_app_opens_only_through_application_center_and_my_apps(tmp_path):
     task = collector(tmp_path)
     nodes = {
-        "window": {"AXRole": "AXWindow", "AXChildren": ["service"]},
+        "window": {"AXRole": "AXWindow", "AXChildren": ["center", "service", "outside"]},
+        "center": {"AXRole": "AXButton", "AXDescription": "应用中心"},
         "service": {"AXRole": "AXButton", "AXTitle": "服务"},
-        "apps": {"AXRole": "AXButton", "AXTitle": "前往我的应用"},
+        "outside": {"AXRole": "AXButton", "AXTitle": "快计师"},
+        "panel": {"AXRole": "AXGroup", "AXChildren": ["heading", "card"]},
+        "heading": {"AXRole": "AXStaticText", "AXValue": "我的应用"},
         "card": {"AXRole": "AXGroup", "AXChildren": ["icon", "title"], "actions": ["AXPress"]},
         "icon": {"AXRole": "AXImage", "AXDescription": "快计师"},
         "title": {"AXRole": "AXStaticText", "AXValue": "快计师"},
@@ -152,13 +155,13 @@ def test_native_app_opens_through_service_and_my_apps_without_windows_search(tmp
 
     def press(ref, _):
         actions.append(ref)
-        nodes["window"]["AXChildren"] = [{"service": "apps", "apps": "card", "card": "page"}[ref]]
+        nodes["window"]["AXChildren"] = [{"center": "panel", "card": "page"}[ref]]
         return 0
 
     driver.ax.AXUIElementPerformAction.side_effect = press
     task.window = node(driver, "window")
     assert task._open_quick_accountant().ref == "page"
-    assert actions == ["service", "apps", "card"]
+    assert actions == ["center", "card"]
     driver.type_text.assert_not_called()
 
 
@@ -166,8 +169,9 @@ def test_app_panel_load_wait_does_not_navigate_back_to_visible_service(tmp_path,
     task = collector(tmp_path)
     nodes = {
         "window": {"AXRole": "AXWindow", "AXChildren": ["apps", "service"]},
-        "apps": {"AXRole": "AXButton", "AXTitle": "我的应用"},
+        "apps": {"AXRole": "AXButton", "AXDescription": "应用中心"},
         "service": {"AXRole": "AXButton", "AXTitle": "服务"},
+        "panel": {"AXRole": "AXGroup", "AXTitle": "我的应用", "AXChildren": ["card"]},
         "card": {"AXRole": "AXButton", "AXTitle": "快计师"},
         "page": {"AXRole": "AXWebArea", "AXTitle": "快计师"},
     }
@@ -182,7 +186,7 @@ def test_app_panel_load_wait_does_not_navigate_back_to_visible_service(tmp_path,
     def wait(find, seconds, message=""):
         if actions == ["apps"]:
             assert not find(), "Visible service entry must not end the wait for installed apps"
-            nodes["window"]["AXChildren"].append("card")
+            nodes["window"]["AXChildren"].append("panel")
         result = find()
         assert result
         return result
@@ -195,9 +199,16 @@ def test_app_panel_load_wait_does_not_navigate_back_to_visible_service(tmp_path,
 
 
 @pytest.mark.parametrize(
-    "position,focused", [((100, 200), True), ((1300, 200), True), ((100, 200), False)]
+    "position,focused,target_pid,hover",
+    [
+        ((100, 200), True, 200, False),
+        ((100, 200), True, 200, True),
+        ((1300, 200), True, 200, False),
+        ((100, 200), False, 200, False),
+        ((100, 200), True, 201, False),
+    ],
 )
-def test_card_mouse_fallback_is_bounded_and_process_scoped(position, focused):
+def test_navigation_pointer_requires_the_visible_qianniu_target(position, focused, target_pid, hover):
     nodes = {
         "window": {"AXPosition": (0, 0), "AXSize": (1200, 800)},
         "card": {"AXPosition": position, "AXSize": (100, 60)},
@@ -205,30 +216,36 @@ def test_card_mouse_fallback_is_bounded_and_process_scoped(position, focused):
     driver = MacAX.__new__(MacAX)
     driver.ax = fake_ax(nodes).ax
     driver.ax.AXValueGetValue = lambda raw, kind, _: (True, raw)
+    driver.ax.AXUIElementCreateSystemWide = Mock(return_value="system")
+    driver.ax.AXUIElementCopyElementAtPosition = Mock(return_value=(0, "hit"))
+    driver.ax.AXUIElementGetPid = Mock(return_value=(0, target_pid))
     driver.assert_frontmost = Mock()
     if not focused:
         driver.assert_frontmost.side_effect = QuickAccountantError("千牛失去焦点")
     driver.application = SimpleNamespace(processIdentifier=lambda: 200)
     driver.quartz = SimpleNamespace(
+        kCGEventMouseMoved=5,
         kCGEventLeftMouseDown=1,
         kCGEventLeftMouseUp=2,
         kCGMouseButtonLeft=0,
         kCGMouseEventClickState=1,
+        kCGHIDEventTap=0,
         CGEventCreateMouseEvent=Mock(return_value="event"),
+        CGWarpMouseCursorPosition=Mock(return_value=0),
+        CGEventSetFlags=Mock(),
         CGEventSetIntegerValueField=Mock(),
-        CGEventPostToPid=Mock(),
+        CGEventPost=Mock(),
     )
-    if position == (100, 200) and focused:
-        driver.click_navigation(node(driver, "card"), node(driver, "window"))
-        assert [call.args[0] for call in driver.quartz.CGEventPostToPid.call_args_list] == [
-            200,
-            200,
-        ]
+    if position == (100, 200) and focused and target_pid == 200:
+        driver.click_navigation(node(driver, "card"), node(driver, "window"), hover=hover)
+        assert [call.args[1] for call in driver.quartz.CGEventCreateMouseEvent.call_args_list] == (
+            [5] if hover else [5, 1, 2]
+        )
         assert driver.quartz.CGEventCreateMouseEvent.call_args_list[0].args[2] == (150, 230)
     else:
         with pytest.raises(QuickAccountantError):
-            driver.click_navigation(node(driver, "card"), node(driver, "window"))
-        driver.quartz.CGEventPostToPid.assert_not_called()
+            driver.click_navigation(node(driver, "card"), node(driver, "window"), hover=hover)
+        driver.quartz.CGEventPost.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -394,6 +411,7 @@ def test_restores_minimized_window_on_failure(tmp_path, monkeypatch):
     task.window.get.return_value = True
     task.driver = SimpleNamespace(workspace=SimpleNamespace(frontmostApplication=lambda: previous))
     monkeypatch.setattr(task, "_activate", Mock())
+    monkeypatch.setattr(task, "_close_quick_tab", Mock())
     monkeypatch.setattr(
         task, "_open_quick_accountant", Mock(side_effect=QuickAccountantError("页面不可用"))
     )
@@ -509,8 +527,11 @@ def test_native_ax_export_flow_filters_verifies_downloads_and_restores(tmp_path)
             "AXRole": "AXWindow",
             "AXTitle": "测试店:客服-千牛工作台",
             "AXMinimized": True,
-            "AXChildren": ["page"],
+            "AXChildren": ["center"],
         },
+        "center": {"AXRole": "AXButton", "AXDescription": "应用中心"},
+        "apps": {"AXRole": "AXGroup", "AXTitle": "我的应用", "AXChildren": ["card"]},
+        "card": {"AXRole": "AXButton", "AXTitle": "快计师"},
         "page": {
             "AXRole": "AXWebArea",
             "AXTitle": "订单管理 - 快计师",
@@ -574,7 +595,11 @@ def test_native_ax_export_flow_filters_verifies_downloads_and_restores(tmp_path)
 
     def press(ref, action):
         actions.append(ref)
-        if ref == "filter":
+        if ref == "center":
+            nodes["window"]["AXChildren"].append("apps")
+        elif ref == "card":
+            nodes["window"]["AXChildren"] = ["page"]
+        elif ref == "filter":
             nodes["page"]["AXURL"] = (
                 "https://webview/application.html#trades?/tpay_time/"
                 + nodes["start"]["AXValue"]
@@ -613,6 +638,14 @@ def test_native_ax_export_flow_filters_verifies_downloads_and_restores(tmp_path)
     waiting = Mock()
     task = MacQuickAccountantWindow(request, waiting, driver=driver)
     task.downloads = downloads
+    task._close_quick_tab = lambda: actions.append("cleanup")
+
+    def archive(result):
+        assert result["filename"] == "report.xlsx"
+        assert workbook_ready(staging / "report.xlsx")
+        actions.append("archive")
+
+    request["archive_download"] = archive
     assert task.export("Fixture123") == {
         "status": "ok",
         "identity": "bound-id",
@@ -621,11 +654,16 @@ def test_native_ax_export_flow_filters_verifies_downloads_and_restores(tmp_path)
     assert workbook_ready(staging / "report.xlsx")
     assert nodes["window"]["AXMinimized"] is True
     assert (
-        actions.index("filter")
+        actions.index("cleanup")
+        < actions.index("center")
+        < actions.index("card")
+        < actions.index("filter")
         < actions.index("generate")
         < actions.index("confirm")
         < actions.index("report")
+        < actions.index("archive")
     )
+    assert actions[-1] == "cleanup"
     assert request["startDate"] + " 00:00:00" == nodes["start"]["AXValue"]
     assert request["endDate"] + " 23:59:59" == nodes["end"]["AXValue"]
     waiting.assert_not_called()
@@ -638,14 +676,10 @@ def test_native_bridge_cleanup_and_sanitized_errors(monkeypatch, caplog, fail):
 
     from app.shop_sync import quick_accountant_macos
 
-    pool = Mock()
-    monkeypatch.setitem(
-        sys.modules,
-        "Foundation",
-        SimpleNamespace(
-            NSAutoreleasePool=SimpleNamespace(alloc=lambda: SimpleNamespace(init=lambda: pool))
-        ),
-    )
+    from unittest.mock import MagicMock
+
+    pool = MagicMock()
+    monkeypatch.setitem(sys.modules, "objc", SimpleNamespace(autorelease_pool=lambda: pool))
     instance = Mock()
     instance.export.return_value = {"filename": "report.xlsx"}
     if fail:
@@ -661,4 +695,4 @@ def test_native_bridge_cleanup_and_sanitized_errors(monkeypatch, caplog, fail):
         assert quick_accountant_macos.export_orders({"runId": "a"}, Mock()) == {
             "filename": "report.xlsx"
         }
-    pool.drain.assert_called_once_with()
+    pool.__exit__.assert_called_once()

@@ -579,6 +579,25 @@ class ShopWorker:
                 "destination": directory,
                 "reportCheckpoint": str(checkpoint.resolve()),
             }
+            archived = False
+
+            def archive_download(result):
+                nonlocal archived
+                filename = result.get("filename", "")
+                if result.get("identity") != row.identity:
+                    raise LoginRequired("店铺身份不匹配，请用原店铺账号登录")
+                if not isinstance(filename, str) or not re.fullmatch(
+                    r"report\.(csv|xlsx|xls|zip)", filename
+                ):
+                    raise ReportError("内嵌浏览器未返回可导入的报表")
+                file = Path(directory) / filename
+                if not file.is_file():
+                    raise ReportError("报表下载未完成")
+                import_report(db, self.root, run, kind, file, self.columns.get(kind.value, {}))
+                archived = True
+                if kind == ReportKind.QUICK_ACCOUNTANT_ORDERS:
+                    logger.info("快计师报表已归档，任务 %s", run.id)
+
             if self.platform == ShopPlatform.PINDUODUO:
                 login_settings = db.get(ShopLoginSettings, row.profile_id)
                 if login_settings and login_settings.username and login_settings.password_encrypted:
@@ -595,6 +614,8 @@ class ShopWorker:
                 settings = db.get(TmallShopSettings, row.profile_id)
                 encrypted = settings.quick_accountant_export_password_encrypted if settings else ""
                 password = unprotect_export_password(encrypted, row) if encrypted else None
+                if sys.platform == "darwin":
+                    command["archive_download"] = archive_download
                 result = self.quick_accountant(command, waiting_for_password, password)
             elif self.platform in (ShopPlatform.DOUYIN, ShopPlatform.JD, ShopPlatform.PINDUODUO):
                 def waiting_for_download(stage: str) -> None:
@@ -612,17 +633,8 @@ class ShopWorker:
                 result = self.browser({**command, "on_progress": waiting_for_download})
             else:
                 result = self.browser(command)
-            filename = result.get("filename", "")
-            if result.get("identity") != row.identity:
-                raise LoginRequired("店铺身份不匹配，请用原店铺账号登录")
-            if not isinstance(filename, str) or not re.fullmatch(
-                r"report\.(csv|xlsx|xls|zip)", filename
-            ):
-                raise ReportError("内嵌浏览器未返回可导入的报表")
-            file = Path(directory) / filename
-            if not file.is_file():
-                raise ReportError("报表下载未完成")
-            import_report(db, self.root, run, kind, file, self.columns.get(kind.value, {}))
+            if not archived:
+                archive_download(result)
             try:
                 checkpoint.unlink(missing_ok=True)
             except OSError:

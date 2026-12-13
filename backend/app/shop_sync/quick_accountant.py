@@ -356,11 +356,12 @@ class QuickAccountantWindow:
         self._wait(lambda: not self._password_prompt(document), 8,
                    "快计师导出密码验证未通过，请检查天猫店铺设置后补跑")
 
-    def _generate(self, document, dialog, password):
+    def _generate(self, document, dialog, password, *, persist_checkpoint=True):
         before = set(self._reports(dialog))
-        temporary = self.checkpoint.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"before": sorted(before)}, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(self.checkpoint)
+        if persist_checkpoint:
+            temporary = self.checkpoint.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"before": sorted(before)}, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(self.checkpoint)
         for choice in ("合并至主订单", "不导出退款"):
             self._click(self._find(dialog, "RadioButtonControl", Name=choice))
         self._click(self._button(dialog, "开始导出"))

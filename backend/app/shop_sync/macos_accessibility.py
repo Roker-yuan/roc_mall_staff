@@ -6,6 +6,7 @@ macOS frameworks are lazy-loaded so other platforms can import/test the adapter.
 
 from __future__ import annotations
 
+import math
 import re
 import subprocess
 import time
@@ -118,7 +119,7 @@ class AXNode:
         code, names = self.driver.ax.AXUIElementCopyActionNames(self.ref, None)
         return set(names or ()) if code == 0 else set()
 
-    def navigation(self, labels, *, allow_text=False, prefer_scopes=()):
+    def navigation(self, labels, *, allow_text=False, prefer_scopes=(), require_scope=False):
         """Resolve named native cards as well as web links, without arbitrary text clicks."""
         labels = set(labels)
         matches = {}
@@ -160,6 +161,8 @@ class AXNode:
                     for child in parent.children()
                 ):
                     scope = index + 1
+            if require_scope and not scope:
+                continue
             old = matches.get(target.ref)
             if old is None or scope > old[1]:
                 matches[target.ref] = (target, scope)
@@ -288,38 +291,32 @@ class MacAX:
         self.ax.AXUIElementPerformAction(window.ref, "AXRaise")
 
     def assert_frontmost(self):
-        current = self.workspace.frontmostApplication()
-        if (
-            not self.application
-            or not current
-            or current.processIdentifier() != self.application.processIdentifier()
-        ):
+        # Read the target's live AX state. The worker does not run AppKit's main event loop.
+        if not self.application or not self.app_node(self.application).get("AXFrontmost", False):
             raise QuickAccountantError("千牛失去焦点，已暂停页面输入，请补跑")
 
-    def click_navigation(self, target, window):
-        """Click an AX-provided card rectangle, scoped to the verified Qianniu process."""
-        import math
+    def rectangle(self, node):
+        values = []
+        for name, kind in (("AXPosition", 1), ("AXSize", 2)):
+            reference = node.get(name)
+            if reference is None:
+                raise QuickAccountantError("千牛未提供控件位置")
+            ok, value = self.ax.AXValueGetValue(reference, kind, None)
+            if not ok:
+                raise QuickAccountantError("无法读取千牛控件位置")
+            values.extend(float(number) for number in value)
+        if len(values) != 4 or not all(math.isfinite(number) for number in values):
+            raise QuickAccountantError("千牛控件位置无效")
+        return tuple(values)
 
+    def click_navigation(self, target, window, *, hover=False):
+        """Click an AX-provided card rectangle, scoped to the verified Qianniu process."""
         self.assert_frontmost()
         if window.get("AXMinimized", False) or window.get("AXSheets", []):
             raise QuickAccountantError("千牛窗口被最小化或有待处理弹窗，请处理后补跑")
 
-        def rectangle(node):
-            values = []
-            for name, kind in (("AXPosition", 1), ("AXSize", 2)):
-                raw = node.get(name)
-                if raw is None:
-                    raise QuickAccountantError("千牛未提供应用入口的位置，请手动打开快计师后补跑")
-                ok, value = self.ax.AXValueGetValue(raw, kind, None)
-                if not ok:
-                    raise QuickAccountantError("无法识别千牛应用卡片的位置，请手动打开快计师后补跑")
-                values.extend(float(number) for number in value)
-            if len(values) != 4 or not all(math.isfinite(number) for number in values):
-                raise QuickAccountantError("千牛应用卡片位置无效，请重新打开应用面板后补跑")
-            return values
-
-        x, y, width, height = rectangle(target)
-        wx, wy, ww, wh = rectangle(window)
+        x, y, width, height = self.rectangle(target)
+        wx, wy, ww, wh = self.rectangle(window)
         if not (
             2 <= width <= 600
             and 2 <= height <= 200
@@ -330,17 +327,48 @@ class MacAX:
         ):
             raise QuickAccountantError("千牛应用卡片不在店铺窗口内，请重新打开应用面板后补跑")
         point = (x + width / 2, y + height / 2)
-        for kind in (self.quartz.kCGEventLeftMouseDown, self.quartz.kCGEventLeftMouseUp):
-            self.assert_frontmost()
-            event = self.quartz.CGEventCreateMouseEvent(
-                None, kind, point, self.quartz.kCGMouseButtonLeft
-            )
-            if event is None:
-                raise QuickAccountantError("无法操作千牛应用卡片，请检查辅助功能权限后补跑")
-            self.quartz.CGEventSetIntegerValueField(event, self.quartz.kCGMouseEventClickState, 1)
-            self.quartz.CGEventPostToPid(self.application.processIdentifier(), event)
+        self.pointer(point, hover=hover)
 
-    def key(self, code, *, command=False, shift=False):
+    def hit(self, point):
+        status, target = self.ax.AXUIElementCopyElementAtPosition(
+            self.ax.AXUIElementCreateSystemWide(), *point, None,
+        )
+        if status == 0 and self.ax.AXUIElementGetPid(target, None) == (
+            0, self.application.processIdentifier(),
+        ):
+            return target
+        return None
+
+    def move_window(self, window, point):
+        self.assert_frontmost()
+        window.set("AXPosition", self.ax.AXValueCreate(1, point))
+
+    def resize_window(self, window, size):
+        self.assert_frontmost()
+        window.set("AXSize", self.ax.AXValueCreate(2, size))
+
+    def pointer(self, point, *, hover=False, expected=None):
+        q = self.quartz
+        kinds = [q.kCGEventMouseMoved]
+        if not hover:
+            kinds.extend((q.kCGEventLeftMouseDown, q.kCGEventLeftMouseUp))
+        for kind in kinds:
+            self.assert_frontmost()
+            target = self.hit(point)
+            if target is None:
+                raise QuickAccountantError("千牛目标被其他窗口遮挡，未执行点击")
+            if expected is not None and target != expected:
+                raise QuickAccountantError("千牛页签已变化，未执行关闭")
+            if hover and q.CGWarpMouseCursorPosition(point) != 0:
+                raise QuickAccountantError("无法移动光标到千牛应用中心")
+            event = q.CGEventCreateMouseEvent(None, kind, point, q.kCGMouseButtonLeft)
+            if event is None:
+                raise QuickAccountantError("无法创建千牛输入事件，请检查辅助功能权限")
+            q.CGEventSetFlags(event, 0)
+            q.CGEventSetIntegerValueField(event, q.kCGMouseEventClickState, 1)
+            q.CGEventPost(q.kCGHIDEventTap, event)
+
+    def key(self, code, *, command=False, shift=False, system_dialog=False):
         self.assert_frontmost()
         flags = (self.quartz.kCGEventFlagMaskCommand if command else 0) | (
             self.quartz.kCGEventFlagMaskShift if shift else 0
@@ -350,7 +378,10 @@ class MacAX:
             if event is None:
                 raise QuickAccountantError("无法创建千牛输入事件，请检查辅助功能授权后重试")
             self.quartz.CGEventSetFlags(event, flags)
-            self.quartz.CGEventPostToPid(self.application.processIdentifier(), event)
+            if system_dialog:
+                self.quartz.CGEventPost(self.quartz.kCGHIDEventTap, event)
+            else:
+                self.quartz.CGEventPostToPid(self.application.processIdentifier(), event)
 
     def type_text(self, text):
         self.assert_frontmost()
@@ -367,15 +398,33 @@ class MacAX:
                 self.quartz.CGEventPostToPid(self.application.processIdentifier(), event)
 
     def type_date(self, text):
-        # Date widgets and remote/CEF input paths can reject Unicode packet events.
-        # Use actual ANSI key codes for this fixed, non-secret date alphabet.
-        if not re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', text):
-            raise QuickAccountantError('付款日期格式无效，未输入')
-        codes = dict(zip('0123456789', (29,18,19,20,21,23,22,26,28,25)))
-        codes.update({'-':27, ' ':49, ':':41})
-        for character in text:
-            self.key(codes[character], shift=character == ':')
-            time.sleep(.025)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", text):
+            raise QuickAccountantError("付款日期格式无效，未输入")
+        self.assert_frontmost()
+        pasteboard = self.kit.NSPasteboard.generalPasteboard()
+        change_count = pasteboard.changeCount()
+        saved = []
+        for item in pasteboard.pasteboardItems() or ():
+            copy = self.kit.NSPasteboardItem.alloc().init()
+            for kind in item.types():
+                data = item.dataForType_(kind)
+                if data is None or not copy.setData_forType_(data, kind):
+                    raise QuickAccountantError("无法保留剪贴板内容，未输入付款日期")
+            saved.append(copy)
+        if change_count != pasteboard.changeCount():
+            raise QuickAccountantError("剪贴板已变化，未输入付款日期")
+        owned = pasteboard.clearContents()
+        try:
+            if not pasteboard.setString_forType_(text, self.kit.NSPasteboardTypeString):
+                raise QuickAccountantError("无法准备付款日期输入")
+            owned = pasteboard.changeCount()
+            self.key(9, command=True)
+            time.sleep(0.4)
+        finally:
+            if pasteboard.changeCount() == owned:
+                pasteboard.clearContents()
+                if saved:
+                    pasteboard.writeObjects_(saved)
 
 
 def shop_in_window(title, shop):

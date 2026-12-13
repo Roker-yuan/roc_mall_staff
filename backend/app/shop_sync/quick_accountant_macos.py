@@ -13,6 +13,8 @@ from zipfile import BadZipFile, ZipFile
 from app.shop_sync.macos_accessibility import MacAX, shop_in_window
 from app.shop_sync.models import shop_name_key
 from app.shop_sync.quick_accountant import QuickAccountantError, QuickAccountantWindow
+from app.shop_sync.reports import ReportError
+from app.shop_sync.storage import StorageError
 
 logger = logging.getLogger(__name__)
 FIELDS = ("AXTextField", "AXTextArea", "AXComboBox")
@@ -21,13 +23,13 @@ BUTTONS = ("AXButton", "AXLink", "AXMenuItem")
 
 def export_orders(request, waiting_for_password, password=None):
     try:
-        from Foundation import NSAutoreleasePool
+        from objc import autorelease_pool
     except ImportError as exc:
         raise QuickAccountantError("Mac 千牛采集组件缺失，请安装新版 ZHERON") from exc
-    pool = NSAutoreleasePool.alloc().init()
     try:
-        return MacQuickAccountantWindow(request, waiting_for_password).export(password)
-    except QuickAccountantError:
+        with autorelease_pool():
+            return MacQuickAccountantWindow(request, waiting_for_password).export(password)
+    except (QuickAccountantError, ReportError, StorageError):
         raise
     except Exception as exc:  # noqa: BLE001 - native bridge errors must not disclose input values
         frames = [
@@ -43,8 +45,6 @@ def export_orders(request, waiting_for_password, password=None):
         raise QuickAccountantError(
             "Mac 千牛页面操作未完成，请重新打开对应店铺的快计师后补跑"
         ) from None
-    finally:
-        pool.drain()
 
 
 def workbook_ready(path):
@@ -77,7 +77,6 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
         self.prefix = shop_name_key(
             f"主订单_付款{request['startDate']}至{request['endDate']}_{request['shopName']}_"
         )
-        self.checkpoint = Path(request["reportCheckpoint"])
         self.destination = Path(request["destination"]) / "report.xlsx"
         self.driver = driver or MacAX()
         self.downloads = Path.home() / "Downloads"
@@ -184,66 +183,25 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
             raise
 
     def _navigate_quick_accountant(self):
-        document = self._document()
-        if document:
-            return document
-        # Only semantic controls inside the already verified shop workbench are used.
-        aliases = ("快计师", "快计师财务")
-        entries = ("前往我的应用", "我的应用", "服务")
-        visited = set()
-
-        def app_card():
-            return self.window.navigation(aliases, allow_text=True, prefer_scopes=("我的应用",))
-
-        app = app_card()
-        for _ in range(len(entries)):
-            if app:
-                break
-            entry = None
-            for label in entries:
-                if label not in visited:
-                    entry = self.window.navigation((label,))
-                    if entry:
-                        visited.add(label)
-                        if label != "服务":
-                            visited.update(entries)  # Wait for the app panel; never navigate back.
-                        break
-            if not entry:
-                raise QuickAccountantError(
-                    "千牛未提供可操作的应用入口，请在客户端手动打开该店铺的快计师后补跑"
-                )
-            entry.navigate(self.window)
-
-            # Current Mac Qianniu exposes installed apps as image/text cards. It need not
-            # contain the Windows-only "搜索本地应用" field; wait for the real card instead.
-            def ready():
-                document = self._document()
-                card = app_card()
-                if document or card:
-                    return True
-                return any(
-                    self.window.navigation((label,)) for label in entries if label not in visited
-                )
-
-            self._wait(
-                ready,
-                12,
-                "千牛未能识别快计师应用卡片，请在「我的应用」打开快计师后补跑；这不代表未订购或未授权",
+        def installed_card():
+            return self.window.navigation(
+                ("快计师", "快计师财务"), allow_text=True,
+                prefer_scopes=("我的应用",), require_scope=True,
             )
-            document = self._document()
-            if document:
-                return document
-            app = app_card()
-        if not app:
-            raise QuickAccountantError(
-                "千牛已打开应用页面，但未识别到快计师入口，请手动打开快计师后补跑"
-            )
-        app.navigate(self.window)
-        return self._wait(
-            self._document,
-            20,
-            "千牛未提供可读取的快计师页面控件。可手动按本任务付款日期导出 Excel，再使用采集记录中的「导入报表」归档",
-        )
+
+        card = installed_card()
+        if not card:
+            center = self.window.find(label="应用中心", roles=("AXButton",))
+            if not center:
+                raise QuickAccountantError("千牛未提供左下角应用中心")
+            center.press()
+            card = self._wait(installed_card, 3)
+        if not card:
+            raise QuickAccountantError("千牛未提供我的应用面板内的快计师控件")
+        card.navigate(self.window)
+        self._opened_from_my_apps = True
+
+        return self._wait(self._document, 3, "千牛未提供可读取的快计师页面控件")
 
     def _check_shop(self, document):
         account = document.find(identifier="user-info-dropdown")
@@ -375,23 +333,13 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
             "快计师导出密码验证未通过，请检查这家店铺的导出设置后补跑",
         )
 
-    def _close_export_dialog(self, document, dialog):
-        # A close button is required; never guess coordinates relative to the window.
-        close = dialog.find(label="关闭", roles=("AXButton",))
-        if not close:
-            raise QuickAccountantError("请在千牛关闭旧的快计师导出窗口后补跑")
-        close.press()
-        self._wait(
-            lambda: not document.find(identifier="mono-background-download-modal"),
-            4,
-            "快计师旧导出窗口尚未关闭",
-        )
-
     def _save_dialog(self):
         candidates = [
             node
             for node in self.driver.app_node(self.application).walk()
-            if node.role in ("AXSheet", "AXDialog")
+            if (node.role in ("AXSheet", "AXDialog") or (
+                node.role == "AXWindow" and node.get("AXIdentifier") == "save-panel"
+            ))
             and (
                 node.find(label="存储", roles=("AXButton",))
                 or node.find(label="保存", roles=("AXButton",))
@@ -402,32 +350,59 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
             raise QuickAccountantError("千牛存在多个保存窗口，请关闭多余窗口后补跑")
         return candidates[0] if candidates else None
 
-    def _save_to_destination(self, dialog):
+    def _save_to_destination(self, dialog, expected_prefix=None):
         self.driver.assert_frontmost()
-        self.driver.key(5, command=True, shift=True)  # Go to folder in the owned NSSavePanel.
+
+        def name_field():
+            return (
+                dialog.find(identifier="saveAsNameTextField")
+                or dialog.find(label="存储为：", roles=FIELDS)
+                or dialog.find(label="Save As:", roles=FIELDS)
+            )
+
+        filename = self._wait(name_field, 4, "千牛未提供原始报表文件名")
+        if expected_prefix:
+            if not shop_name_key(filename.value).startswith(shop_name_key(expected_prefix)):
+                raise QuickAccountantError("千牛返回的下载文件与任务店铺或付款日期不一致")
         root = self.driver.app_node(self.application)
+        if dialog.role == "AXWindow":
+            self.driver.ax.AXUIElementPerformAction(dialog.ref, "AXRaise")
+            self._wait(
+                lambda: root.get("AXFocusedWindow") == dialog.ref, 3,
+                "千牛保存面板未获得焦点",
+            )
+        filename.set("AXFocused", True)
+        self.driver.key(5, command=True, shift=True, system_dialog=True)
         folder = self._wait(
             lambda: (
                 root.find(identifier="goToDirectoryTextField")
                 or root.find(identifier="goToDirectoryComboBox")
+                or root.find(identifier="PathTextField")
                 or root.find(label="前往文件夹：", roles=FIELDS)
                 or root.find(label="Go to the folder:", roles=FIELDS)
             ),
             4,
-            "千牛保存窗口未提供目录输入框，请手动保存到采集目录后补跑",
+            "千牛保存窗口未提供目录输入框，自动保存已暂停",
         )
-        folder.text(str(self.destination.parent))
-        self.driver.key(36)
+        folder.set("AXFocused", True)
+        folder.set("AXValue", str(self.destination.parent))
+        if folder.value != str(self.destination.parent):
+            raise QuickAccountantError("千牛未保留自动保存路径")
+        self.driver.key(36, system_dialog=True)
+
+        def destination_selected():
+            where = dialog.find(identifier="where popup")
+            return where and where.value == self.destination.parent.name
+
+        self._wait(destination_selected, 5, "千牛保存面板未确认采集目录，已停止保存")
         filename = self._wait(
-            lambda: (
-                dialog.find(identifier="saveAsNameTextField")
-                or dialog.find(label="存储为：", roles=FIELDS)
-                or dialog.find(label="Save As:", roles=FIELDS)
-            ),
+            name_field,
             4,
             "千牛保存窗口未提供文件名输入框",
         )
-        filename.text(self.destination.name)
+        filename.set("AXValue", self.destination.stem)
+        if filename.value not in (self.destination.stem, self.destination.name):
+            raise QuickAccountantError("千牛保存面板未确认采集文件名")
         save = dialog.find(label="存储", roles=("AXButton",)) or dialog.find(
             label="保存", roles=("AXButton",)
         )
@@ -449,7 +424,9 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
     def _save(self, link):
         self._activate()
         before = self._download_candidates(link)
-        link.press()
+        prefix = getattr(link, "expected_prefix", None)
+        if not prefix or self._save_dialog() is None:
+            link.press()
         handled = False
         stable = {}
 
@@ -459,7 +436,10 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
                 return True
             dialog = self._save_dialog()
             if dialog and not handled:
-                self._save_to_destination(dialog)
+                if prefix:
+                    self._save_to_destination(dialog, prefix)
+                else:
+                    self._save_to_destination(dialog)
                 handled = True
                 return False
             candidates = {
@@ -480,48 +460,110 @@ class MacQuickAccountantWindow(QuickAccountantWindow):
 
     def _visual_export(self, password):
         from app.shop_sync.quick_accountant_visual import VisualQuickAccountant
-        return VisualQuickAccountant(self).export(password)
+        return VisualQuickAccountant(self).export(
+            password, already_opened=self._opened_from_my_apps,
+        )
+
+    def _make_control_visible(self, control):
+        self.driver.assert_frontmost()
+
+        def visible():
+            x, y, width, height = self.driver.rectangle(control)
+            return self.driver.hit((x + width / 2, y + height / 2)) is not None
+
+        if visible():
+            return
+        original = self.driver.rectangle(self.window)
+        x, y, width, height = original
+        q = self.driver.quartz
+        error, screens, _ = q.CGGetDisplaysWithPoint((x + width / 2, y + height / 2), 8, None, None)
+        if error or not screens:
+            return
+        screen = q.CGDisplayBounds(screens[0])
+        top = screen.origin.y + self.driver.kit.NSStatusBar.systemStatusBar().thickness()
+        try:
+            if height <= screen.size.height - (top - screen.origin.y) and y - top >= 32:
+                self.driver.move_window(self.window, (x, top))
+                if self._wait(visible, 1):
+                    return
+            # A foreground overlay may cover the entire left side of the display.
+            # Use the right-hand area while retaining a wide order form.
+            right = screen.origin.x + screen.size.width
+            pane_width = min(width, round(screen.size.width * 0.66))
+            if pane_width < 900:
+                raise QuickAccountantError("千牛目标被其他窗口遮挡")
+            self.driver.resize_window(self.window, (pane_width, height))
+            self.driver.move_window(self.window, (right - pane_width, top))
+            self._wait(visible, 3, "千牛目标被其他窗口遮挡")
+        finally:
+            moved = self.driver.rectangle(self.window)
+            if moved != original:
+                original = self._window_move[0] if self._window_move else original
+                self._window_move = original, moved
+
+    def _quick_tab(self):
+        return self.window.find(label="快计师财务", roles=("AXRadioButton",))
+
+    def _close_quick_tab(self):
+        from app.shop_sync.macos_visual import VisualWindow
+
+        tab = self._quick_tab()
+        if tab:
+            self._make_control_visible(tab)
+            tab = self._quick_tab()
+            if not tab:
+                return
+            tab.press()
+            VisualWindow(self).close_tab(tab)
+            self._wait(lambda: self._quick_tab() is None, 5, "千牛快计师页签未关闭")
+            logger.info("Mac 千牛采集：快计师页签已关闭，任务 %s", self.request["runId"])
 
     def export(self, password=None):
         previous = self.driver.workspace.frontmostApplication()
         minimized = bool(self.window.get("AXMinimized", False))
         hidden = bool(self.application.isHidden())
+        self._window_move = None
         try:
             self._activate()
-            logger.info("Mac 千牛采集：打开快计师，任务 %s", self.request["runId"])
+            self._close_quick_tab()
+            self._opened_from_my_apps = False
             try:
-                document = self._open_quick_accountant()
-                self._check_shop(document)
-            except QuickAccountantError:
-                return self._visual_export(password)
-            before = self._read_checkpoint()
-            prompt = self._password_prompt(document)
-            dialog = document.find(identifier="mono-background-download-modal")
-            link = self._report_after(dialog, before) if dialog and before is not None else None
-            if not link and prompt:
-                expected = f"/tpay_time/{self.start}/{self.end}/TRADE"
-                if before is None or expected not in self._route(document) or not dialog:
-                    raise QuickAccountantError("快计师已有其他导出验证，请关闭该弹窗后补跑")
-                link = self._finish_export(document, dialog, before, prompt, password)
-            if not link:
-                if dialog:
-                    self._close_export_dialog(document, dialog)
-                logger.info("Mac 千牛采集：核对店铺和付款日期，任务 %s", self.request["runId"])
+                logger.info("Mac 千牛采集：从我的应用打开快计师，任务 %s", self.request["runId"])
                 try:
+                    document = self._open_quick_accountant()
+                    self._check_shop(document)
                     dialog = self._filter_orders(document)
                 except QuickAccountantError:
-                    return self._visual_export(password)
-                document = self._wait(self._document, 10, "快计师页面已关闭，请补跑")
-                link = self._report_after(dialog, before) if before is not None else None
-                link = link or self._generate(document, dialog, password)
-            self._check_shop(document)
-            logger.info("Mac 千牛采集：下载并校验报表，任务 %s", self.request["runId"])
-            self._save(link)
-            self._check_shop(document)
-            return {"status": "ok", "identity": self.request["identity"], "filename": "report.xlsx"}
+                    result = self._visual_export(password)
+                else:
+                    document = self._wait(self._document, 10, "快计师页面已关闭，请补跑")
+                    if not password:
+                        raise QuickAccountantError("请先在该店铺设置保存快计师导出密码")
+                    link = self._generate(document, dialog, password, persist_checkpoint=False)
+                    self._check_shop(document)
+                    self._save(link)
+                    self._check_shop(document)
+                    result = {"status": "ok", "identity": self.request["identity"], "filename": "report.xlsx"}
+                if archive := self.request.get("archive_download"):
+                    archive(result)
+            except Exception:
+                try:
+                    self._close_quick_tab()
+                except QuickAccountantError:
+                    logger.warning("失败后未能关闭快计师页签，任务 %s", self.request["runId"])
+                raise
+            self._close_quick_tab()
+            return result
         finally:
             # Do not steal focus if the user switched to another app during collection.
             try:
+                if self._window_move and self._frontmost():
+                    original, moved = self._window_move
+                    current = self.driver.rectangle(self.window)
+                    if all(abs(observed - planned) <= 2 for observed, planned in zip(current, moved)):
+                        self.driver.move_window(self.window, original[:2])
+                        if moved[2:] != original[2:]:
+                            self.driver.resize_window(self.window, original[2:])
                 if minimized:
                     self.window.set("AXMinimized", True)
                 if hidden:

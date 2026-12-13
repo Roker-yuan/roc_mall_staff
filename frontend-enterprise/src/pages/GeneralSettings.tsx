@@ -68,7 +68,7 @@ export default function GeneralSettings() {
     <section aria-labelledby="application-updates" className="mt-6 rounded-xl border border-[#e6ebee] bg-white px-5 sm:px-7">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1f3] py-5"><h2 id="application-updates" className="font-semibold text-[#1c3039]">应用更新</h2>
         <Button variant="ghost" size="sm" onClick={() => window.dispatchEvent(new Event(OPEN_ABOUT_EVENT))}>版本与更新<ArrowUpRight className="size-3.5" /></Button></div>
-      <SettingRow icon={<RefreshCw />} title="自动下载更新" description="后台检查并下载新版本。下载完成后提醒你，由你选择安装时间。">
+      <SettingRow icon={<RefreshCw />} title="自动下载更新" description="后台检查并准备新版本，就绪后提醒你。">
         <Switch aria-label="自动下载更新" checked={updates?.auto_download ?? false} disabled={!updates?.can_configure || savingPreference} onCheckedChange={enabled => void toggleAutoDownload(enabled)} />
       </SettingRow>
       {!updates && !preferenceError && <p role="status" className="pb-5 text-xs text-[#687985]">正在读取更新设置…</p>}

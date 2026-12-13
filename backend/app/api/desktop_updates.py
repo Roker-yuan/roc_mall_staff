@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.db.models import User
@@ -22,6 +22,7 @@ from app.desktop_release import (
     open_installer,
     verified_installer,
 )
+from app import macos_update
 from app.paths import user_data_dir
 from app.security.auth import get_current_user
 from app.security.permissions import is_admin_user
@@ -30,6 +31,7 @@ router = APIRouter(prefix="/api/desktop-updates", tags=["desktop-updates"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
 logger = logging.getLogger(__name__)
 _lock = Lock()
+_restarting = False
 
 
 class StartUpdate(BaseModel):
@@ -52,10 +54,11 @@ class ProductInfo(BaseModel):
 
 
 class DownloadStatus(BaseModel):
-    status: Literal["downloading", "ready", "failed"]
+    status: Literal["downloading", "preparing", "ready", "failed"]
     version: str
     received: int
     total: int
+    restart_ready: bool = False
     message: str | None = None
 
 
@@ -65,13 +68,15 @@ class Download:
     asset: ReleaseAsset
     path: Path
     received: int = 0
-    status: Literal["downloading", "ready", "failed"] = "downloading"
+    status: Literal["downloading", "preparing", "ready", "failed"] = "downloading"
     message: str | None = None
+    prepared: macos_update.PreparedUpdate | None = None
 
     def snapshot(self) -> DownloadStatus:
         return DownloadStatus(
             status=self.status, version=self.asset.tag, received=self.received,
             total=self.asset.size, message=self.message,
+            restart_ready=self.status == "ready" and self.prepared is not None,
         )
 
 
@@ -127,6 +132,10 @@ def _receive(job: Download) -> None:
 
     try:
         download_installer(job.asset, job.path, progress)
+        if desktop_build().edition == "macos":
+            with _lock:
+                job.status = "preparing"
+            job.prepared = macos_update.prepare_update(job.path, job.asset)
     except UpdateError as exc:
         with _lock:
             job.status = "failed"
@@ -158,13 +167,19 @@ def start_download(body: StartUpdate, user: InstallerUser):
 def _begin_download(asset: ReleaseAsset, owner: str) -> DownloadStatus:
     global _download
     with _lock:
-        if _download and _download.status == "downloading":
+        if _download and _download.status in ("downloading", "preparing"):
             if _download.owner == owner and _download.asset == asset:
                 return _download.snapshot()
             raise HTTPException(409, "已有更新正在下载，请稍后再试。")
+        if _restarting:
+            raise HTTPException(409, "正在重启，请稍候。")
+        if (_download and _download.status == "ready" and _download.prepared
+                and _download.owner == owner and _download.asset.sha256 == asset.sha256
+                and _download.asset.tag == asset.tag):
+            return _download.snapshot()
         destination = user_data_dir() / "updates" / str(asset.version) / asset.name
         job = _download = Download(owner, asset, destination)
-        if verified_installer(destination, asset):
+        if desktop_build().edition != "macos" and verified_installer(destination, asset):
             job.received = asset.size
             job.status = "ready"
         else:
@@ -180,18 +195,34 @@ def download_status(user: InstallerUser):
 
 
 @router.post("/install")
-def launch_native_installer(body: StartUpdate, user: InstallerUser):
+def launch_native_installer(body: StartUpdate, user: InstallerUser, background: BackgroundTasks):
+    global _restarting
     with _lock:
+        if _restarting:
+            raise HTTPException(409, "正在重启，请稍候。")
         job = _download
         if not job or job.owner != user.id or job.status != "ready" or job.asset.tag != body.version:
             raise HTTPException(409, "请先下载并校验安装包。")
-        if not verified_installer(job.path, job.asset):
+        if desktop_build().edition != "macos" and not verified_installer(job.path, job.asset):
             job.status = "failed"
             job.message = "安装包校验失败，请重新下载。"
             raise HTTPException(409, job.message)
         try:
-            open_installer(job.path)
-        except (OSError, UpdateError, subprocess.SubprocessError) as exc:
+            if desktop_build().edition == "macos":
+                if job.prepared is None:
+                    raise HTTPException(409, "更新尚未准备完成。")
+
+                # The response must reach the web view before AppKit shuts down.
+                request_exit = macos_update.prepare_restart(job.prepared)
+                background.add_task(request_exit)
+                _restarting = True
+            else:
+                open_installer(job.path)
+        except UpdateError as exc:
+            job.status = "failed"
+            job.message = str(exc)
+            raise HTTPException(500, str(exc)) from exc
+        except (OSError, subprocess.SubprocessError) as exc:
             raise HTTPException(500, "无法打开安装包，请关闭其他安装窗口后重试。") from exc
     return {"opened": True}
 
@@ -251,7 +282,7 @@ def _auto_update_once() -> None:
     if value.get("auto_download") is not True or not isinstance(owner, str) or not owner or not build.asset_name:
         return
     with _lock:
-        if _download and _download.status == "downloading":
+        if _download and _download.status in ("downloading", "preparing"):
             return
     asset = latest_release(build.asset_name)
     if not asset or asset.version <= build.version_key:

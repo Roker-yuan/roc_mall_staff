@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db import get_session
-from app.db.models import User
+from app.db.models import User, utc_now
 from app.paths import user_data_dir
 from app.security.permissions import require_tenant_admin
 from app.shop_sync.catalog import PlatformDefinition, platform_catalog
@@ -180,7 +180,7 @@ def _active_run(db: Session, connection_id: str) -> ShopRun | None:
 
 def _get_run(db: Session, tenant_id: str, run_id: str, platform: ShopPlatform) -> ShopRun:
     row = db.get(ShopRun, run_id)
-    if not row or row.tenant_id != tenant_id or row.platform != platform:
+    if not row or row.deleted_at is not None or row.tenant_id != tenant_id or row.platform != platform:
         raise HTTPException(404, "采集记录不存在")
     return row
 
@@ -372,7 +372,7 @@ def open_shop(request: OpenShopRequest, user: AdminUser, db: ShopDatabase, platf
 
 @router.get("/runs", response_model=list[RunRead])
 def runs(user: AdminUser, db: ShopDatabase, connection_id: str | None = None, platform: ShopPlatform = ShopPlatform.TMALL):
-    query = select(ShopRun).where(ShopRun.tenant_id == user.tenant_id, ShopRun.platform == platform)
+    query = select(ShopRun).where(ShopRun.deleted_at.is_(None), ShopRun.tenant_id == user.tenant_id, ShopRun.platform == platform)
     if connection_id:
         query = query.where(ShopRun.connection_id == connection_id)
     rows = db.exec(query.order_by(ShopRun.created_at.desc(), ShopRun.id.desc()).limit(30)).all()
@@ -391,6 +391,7 @@ def run_history(
     page_size: Annotated[int, Query(ge=1, le=50)] = 8,
 ):
     scope = (
+        ShopRun.deleted_at.is_(None),
         ShopRun.tenant_id == user.tenant_id,
         ShopRun.platform == platform,
         ShopRun.connection_id == connection_id,
@@ -475,6 +476,20 @@ def queue_run(
     return run
 
 
+@router.delete("/runs/{run_id}", status_code=204)
+def delete_run(run_id: str, user: AdminUser, db: ShopDatabase, platform: ShopPlatform = ShopPlatform.TMALL):
+    # Keep the archive and its metadata available for report analysis.
+    run = _get_run(db, user.tenant_id, run_id, platform)
+    if run.status not in (RunState.SUCCEEDED, RunState.FAILED):
+        raise HTTPException(409, "请等待采集结束后再删除记录")
+    changed = db.execute(update(ShopRun).where(
+        ShopRun.id == run_id, ShopRun.deleted_at.is_(None), ShopRun.status == run.status,
+    ).values(deleted_at=utc_now()))
+    if changed.rowcount != 1:
+        raise HTTPException(409, "任务状态已变化，请刷新后再操作")
+    db.commit()
+
+
 @router.post("/runs/{run_id}/retry", response_model=RunRead, status_code=202)
 def retry_run(
     run_id: str,
@@ -500,11 +515,11 @@ def requeue_run(db: Session, run: ShopRun) -> ShopRun:
     active = _active_run(db, row.profile_id)
     if active and active.id != run.id:
         raise HTTPException(409, "该店铺已有一笔采集待处理")
-    run.status = RunState.QUEUED
-    run.error = None
-    run.current_report_kind = None
-    run.failed_report_kinds = None
-    db.add(run)
+    changed = db.execute(update(ShopRun).where(
+        ShopRun.id == run.id, ShopRun.deleted_at.is_(None), ShopRun.status == run.status,
+    ).values(status=RunState.QUEUED, error=None, current_report_kind=None, failed_report_kinds=None))
+    if changed.rowcount != 1:
+        raise HTTPException(409, "任务状态已变化，请刷新后再操作")
     db.commit()
     db.refresh(run)
     return run
@@ -614,7 +629,7 @@ async def manual_quick_accountant(
             raise HTTPException(422, "文件不是完整的 Excel 报表，请重新从快计师导出") from None
         with _lock:
             changed = db.execute(update(ShopRun).where(
-                ShopRun.id == run_id, ShopRun.status == RunState.FAILED,
+                ShopRun.id == run_id, ShopRun.deleted_at.is_(None), ShopRun.status == RunState.FAILED,
             ).values(status=RunState.SUCCEEDED))
             if changed.rowcount != 1:
                 db.rollback()

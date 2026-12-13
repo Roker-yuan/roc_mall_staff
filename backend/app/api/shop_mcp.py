@@ -474,7 +474,7 @@ def get_run(db: Session, connector: ShopMcpConnector, run_id: str) -> ShopRun:
     run = db.exec(
         select(ShopRun).join(ShopConnection, ShopConnection.profile_id == ShopRun.connection_id)
         .where(*shop_scope(connector), ShopRun.tenant_id == connector.tenant_id,
-               ShopRun.platform == ShopConnection.platform, ShopRun.id == run_id)
+               ShopRun.platform == ShopConnection.platform, ShopRun.deleted_at.is_(None), ShopRun.id == run_id)
     ).first()
     if run is None:
         raise HTTPException(404, "在此连接器可访问的范围内未找到任务")
@@ -589,7 +589,7 @@ def list_runs(db: Session, connector: ShopMcpConnector, args: ListRuns) -> dict:
     query = select(ShopRun, ShopConnection.shop_name).join(
         ShopConnection, ShopConnection.profile_id == ShopRun.connection_id,
     ).where(
-        *shop_scope(connector), ShopRun.tenant_id == connector.tenant_id, ShopRun.platform == ShopConnection.platform,
+        ShopRun.deleted_at.is_(None), *shop_scope(connector), ShopRun.tenant_id == connector.tenant_id, ShopRun.platform == ShopConnection.platform,
     )
     if args.shop_id:
         shop = get_shop(db, connector, args.shop_id)
@@ -621,7 +621,7 @@ def get_result(db: Session, connector: ShopMcpConnector, args: GetResult) -> dic
     shop = get_shop(db, connector, args.shop_id)
     rows = db.exec(select(ShopRun).where(
         ShopRun.tenant_id == connector.tenant_id, ShopRun.platform == shop.platform,
-        ShopRun.connection_id == shop.profile_id, ShopRun.id.in_(select(ShopReport.run_id)),
+        ShopRun.deleted_at.is_(None), ShopRun.connection_id == shop.profile_id, ShopRun.id.in_(select(ShopReport.run_id)),
     ).order_by(ShopRun.created_at.desc(), ShopRun.id.desc()).limit(args.limit)).all()
     return {"shop_id": shop.profile_id, "runs": [run_result(db, row) for row in rows]}
 

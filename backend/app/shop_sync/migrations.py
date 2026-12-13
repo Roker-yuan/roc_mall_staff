@@ -91,6 +91,12 @@ def migrate_report_batches(connection: Connection) -> None:
         connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN current_report_kind VARCHAR")
 
 
+def migrate_run_history(connection: Connection) -> None:
+    table = ShopRun.__table__.name
+    if "deleted_at" not in {col["name"] for col in inspect(connection).get_columns(table)}:
+        connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN deleted_at TIMESTAMP NULL")
+
+
 def migrate_open_request(connection: Connection) -> None:
     table = ShopConnection.__table__.name
     if "open_requested" not in {col["name"] for col in inspect(connection).get_columns(table)}:

@@ -436,6 +436,7 @@ class _FakeToolExecutor:
         tool_call: ToolCall,
         active_skill_id: str | None,
         agent_id: str | None = None,
+        *, actor_id: str | None = None,
     ) -> ToolResult:
         return ToolResult(
             tool_name=tool_call.name,

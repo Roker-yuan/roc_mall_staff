@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, Download, ExternalLink, RefreshCw } from 'lucide-react';
+import { ChevronRight, Download, ExternalLink, RefreshCw, RotateCw } from 'lucide-react';
 
 import { api, ApiError } from '@/api/client';
 import BrandLogo, { type BrandLogoProps } from '@/components/BrandLogo';
@@ -25,7 +25,8 @@ type ProductInfo = {
 
 
 type UpdateDownload = {
-  status: 'downloading' | 'ready' | 'failed';
+  status: 'downloading' | 'preparing' | 'ready' | 'failed';
+  restart_ready?: boolean;
   version: string;
   received: number;
   total: number;
@@ -92,7 +93,21 @@ export default function AboutProduct({ markOnly, wordmarkClassName }: Pick<Brand
           const key = 'staffdeck-update-notified:' + current.version;
           if (!sessionStorage.getItem(key)) {
             sessionStorage.setItem(key, '1');
-            notify.info('新版 ' + current.version + ' 已下载，可在方便时安装。', {
+            if (current.restart_ready) {
+              notify.info('新版已就绪，请保存工作后重启 ZHERON。', {
+                action: {
+                  label: '立即重启',
+                  onClick: async () => {
+                    try {
+                      await api.post(`${UPDATES}/install`, { version: current.version });
+                    } catch (err) {
+                      notify.error(actionError(err, '更新操作失败，请重试。'));
+                      void check();
+                    }
+                  },
+                },
+              });
+            } else notify.info('新版 ' + current.version + ' 已下载，可在方便时安装。', {
               action: { label: '查看更新', onClick: () => { setOpen(true); void check(); } },
             });
           }
@@ -107,7 +122,8 @@ export default function AboutProduct({ markOnly, wordmarkClassName }: Pick<Brand
     return () => { active = false; window.clearTimeout(timer); };
   }, [preferences?.auto_download, preferences?.can_configure, check]);
 
-  const downloading = job?.status === 'downloading';
+  const preparing = job?.status === 'preparing';
+  const downloading = job?.status === 'downloading' || preparing;
   useEffect(() => {
     if (!open || !downloading || checking) return;
     let active = true;
@@ -128,6 +144,7 @@ export default function AboutProduct({ markOnly, wordmarkClassName }: Pick<Brand
   const latest = info?.latest;
   const ready = job?.status === 'ready' && job.version === latest?.version;
   const mac = info?.edition === 'macos';
+  const restarting = mac && ready && (working || opened);
   const percent = job?.total ? Math.min(100, Math.floor(job.received / job.total * 100)) : 0;
   const releaseDate = latest?.published_at?.slice(0, 10);
 
@@ -155,6 +172,7 @@ export default function AboutProduct({ markOnly, wordmarkClassName }: Pick<Brand
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
+      if (restarting) return;
       setOpen(next);
       if (next && !working) { void check(); void loadPreferences(); }
     }}>
@@ -208,28 +226,29 @@ export default function AboutProduct({ markOnly, wordmarkClassName }: Pick<Brand
             {!checking && info?.message && <p>{info.edition === 'development' ? '开发版随本地代码更新，安装版支持在线更新。' : info.message}</p>}
             {!checking && latest && !latest.update_available && <p>当前版本无需更新。</p>}
             {!checking && latest?.update_available && !info?.can_update && <p>请在 ZHERON 桌面端使用管理员账号更新。</p>}
-            {downloading && (
+            {preparing && <p>正在后台准备新版，你可以继续工作。</p>}
+            {downloading && !preparing && (
               <div className="space-y-2">
                 <p className="flex justify-between gap-3"><span>正在下载并校验更新包…</span><span className="tabular-nums">{percent}%</span></p>
                 <Progress value={percent} aria-label="更新下载进度" />
               </div>
             )}
-            {ready && !opened && <p>更新包已通过校验，可以安装。</p>}
-            {opened && ready && <p>{mac ? '安装包已打开，请退出 ZHERON，然后在 Finder 中替换应用。' : '安装程序已打开，请按提示完成更新。'}</p>}
+            {ready && !opened && !working && <p>{mac ? '新版已就绪，请保存工作后重启 ZHERON。' : '更新包已通过校验，可以安装。'}</p>}
+            {opened && ready && <p>{mac ? '正在重启 ZHERON，新版将在重启后生效。' : '安装程序已打开，请按提示完成更新。'}</p>}
             {job?.status === 'failed' && job.version === latest?.version && <p className="text-destructive">{job.message}</p>}
             {error && error !== job?.message && <p className="text-destructive">{error}</p>}
           </div>
         </div>
 
         <DialogFooter className="border-t border-[#e6eaf0] bg-[#fafbfd] px-6 py-4 sm:justify-between">
-          <Button variant="outline" onClick={() => { void check(); void loadPreferences(); }} disabled={checking || working || info?.edition === 'development'}>
+          <Button variant="outline" onClick={() => { void check(); void loadPreferences(); }} disabled={checking || working || restarting || info?.edition === 'development'}>
             <RefreshCw className={checking ? 'animate-spin' : undefined} aria-hidden="true" />
             检查更新
           </Button>
           {info?.can_update && latest?.update_available && (
-            <Button onClick={() => void update()} disabled={checking || working || downloading}>
-              {ready ? <ExternalLink aria-hidden="true" /> : <Download aria-hidden="true" />}
-              {ready ? (mac ? '打开安装包' : '打开安装程序') : '下载更新'}
+            <Button onClick={() => void update()} disabled={checking || working || downloading || restarting}>
+              {ready && mac ? <RotateCw aria-hidden="true" className={restarting ? 'animate-spin' : ''} /> : ready ? <ExternalLink aria-hidden="true" /> : <Download aria-hidden="true" />}
+              {preparing ? '正在准备…' : restarting ? '正在重启…' : ready ? (mac ? '立即重启' : '打开安装程序') : '下载更新'}
             </Button>
           )}
         </DialogFooter>

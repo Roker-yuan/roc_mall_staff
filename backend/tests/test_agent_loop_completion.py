@@ -121,6 +121,7 @@ class FakeToolExecutor:
         tool_call: ToolCall,
         active_skill_id: str | None = None,
         agent_id: str | None = None,
+        *, actor_id: str | None = None,
     ) -> ToolResult:
         self.commits_seen_before_execute = self.db.commits
         return ToolResult(tool_name=tool_call.name, success=True, data={"ok": True})
@@ -2600,6 +2601,7 @@ class _RecordingPriceToolExecutor:
         tool_call: ToolCall,
         active_skill_id: str | None = None,
         agent_id: str | None = None,
+        *, actor_id: str | None = None,
     ) -> ToolResult:
         self.calls.append(tool_call)
         product_name = str(tool_call.arguments.get("product_name") or "")

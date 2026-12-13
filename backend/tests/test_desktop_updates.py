@@ -296,3 +296,50 @@ def test_download_retries_verified_mirror(monkeypatch, tmp_path):
     releases.download_installer(asset, tmp_path / WINDOWS, lambda _: None)
     assert seen == ["gitcode.com", "file-cdn.gitcode.com", "github.com"]
     assert releases.verified_installer(tmp_path / WINDOWS, asset)
+
+
+def test_mac_install_only_requests_exit_after_preparation(monkeypatch, tmp_path):
+    from app import macos_update
+
+    asset = releases._release_asset(github_release("v0.1.9-beta.21", MAC), MAC)
+    user = User(tenant_id="test", username="admin", role="admin", password_hash="unused")
+    app = FastAPI()
+    app.include_router(updates.router)
+    app.dependency_overrides[updates.get_current_user] = lambda: user
+    monkeypatch.setattr(releases.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(updates, "desktop_build", lambda: releases.DesktopBuild("v0.1.9-beta.20", "macos"))
+    monkeypatch.setattr(updates, "_download", None)
+    monkeypatch.setattr(updates, "_restarting", False)
+    monkeypatch.setattr(updates, "user_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(updates, "latest_release", lambda _: asset)
+    monkeypatch.setattr(updates, "download_installer", lambda *args: None)
+    prepared = object()
+    actions = []
+
+    def stage(path, package):
+        assert package == asset
+        assert updates._download.status == "preparing"
+        actions.append("stage")
+        return prepared
+
+    def restart(candidate):
+        assert candidate is prepared
+        actions.append("restart")
+        return lambda: actions.append("exit")
+
+    monkeypatch.setattr(macos_update, "prepare_update", stage)
+    monkeypatch.setattr(macos_update, "prepare_restart", restart)
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50900)) as client:
+        url = "/api/desktop-updates"
+        version = {"version": asset.tag}
+        assert client.post(url + "/download", json=version).status_code == 202
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if client.get(url + "/download").json()["restart_ready"]:
+                break
+            time.sleep(0.01)
+        assert updates._begin_download(asset, user.id).restart_ready
+        assert actions == ["stage"]
+        assert client.post(url + "/install", json=version).status_code == 200
+        assert client.post(url + "/install", json=version).status_code == 409
+        assert actions == ["stage", "restart", "exit"]

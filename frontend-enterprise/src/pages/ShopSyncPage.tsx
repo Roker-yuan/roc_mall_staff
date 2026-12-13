@@ -584,6 +584,10 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
         onReportChange={(value) => { setHistoryReport(value); setPage(1); }}
         onPageChange={setPage}
         onDownload={(run, report) => void download(run, report)}
+        onDelete={(run) => void action(async () => {
+          await api.delete(`${endpoint}/runs/${run.id}${query}`);
+          refresh(previous => previous + 1);
+        })}
         onRetry={(run) => void retry(run)}
         onImported={() => refresh(previous => previous + 1)}
         onLogin={() => void openLogin()}

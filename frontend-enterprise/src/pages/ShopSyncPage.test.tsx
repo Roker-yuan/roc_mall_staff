@@ -13,7 +13,7 @@ import { douyinReports, externalReports, pinduoduoReports, periodText, shanghaiD
 vi.mock('@/components/AppHeader', () => ({ default: () => null }));
 vi.mock('@/api/client', () => ({
   TENANT_ID: 'tenant',
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), blob: vi.fn() },
+  api: { get: vi.fn(), delete: vi.fn(), post: vi.fn(), put: vi.fn(), blob: vi.fn() },
 }));
 
 afterEach(() => {
@@ -40,6 +40,26 @@ function mockShopGet(other: (path: string) => Promise<unknown>, catalog = deskto
 }
 
 describe('ShopSyncPage', () => {
+  it('confirms deletion and refreshes history without offering deletion for active runs', async () => {
+    const shop = { profile_id: 'store', shop_name: '测试店', login_state: 'connected' };
+    const run = { id: 'done', connection_id: 'store', start_date: '2026-12-05', end_date: '2026-12-05',
+      status: 'succeeded', report_kind: 'quick_accountant_orders', reports: [] };
+    const active = { ...run, id: 'active', status: 'running' };
+    let deleted = false;
+    mockShopGet(path => Promise.resolve(path.includes('/connections') ? [shop]
+      : path.includes('/runs/history') ? history(deleted ? [active] : [run, active], active) : null));
+    vi.mocked(api.delete).mockImplementationOnce(async () => { deleted = true; });
+    render(<I18nProvider><ShopSyncPage onLogout={() => {}} /></I18nProvider>);
+    await userEvent.click(await screen.findByRole('button', { name: '删除' }));
+    await userEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(api.delete).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: '删除' }));
+    await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
+    expect(api.delete).toHaveBeenCalledWith('/api/enterprise/shop-sync/runs/done?tenant_id=tenant');
+    await screen.findByText('共 1 条');
+    expect(screen.queryByRole('button', { name: '删除' })).toBeNull();
+  });
+
   it('saves a local archive download through the configured storage instead of the browser', async () => {
     const shop = { profile_id: 'local-shop', shop_name: '存储测试店', login_state: 'connected' };
     const run = { id: 'stored-run', connection_id: shop.profile_id, start_date: '2026-12-05', end_date: '2026-12-05',

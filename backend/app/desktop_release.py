@@ -275,7 +275,5 @@ def _download_from(url: str, asset: ReleaseAsset, destination: Path,
 def open_installer(path: Path) -> None:
     if sys.platform == "win32":
         os.startfile(str(path), arguments="/CLOSEAPPLICATIONS /NORESTART")
-    elif sys.platform == "darwin":
-        subprocess.run(["/usr/bin/open", str(path)], check=True, timeout=15)
     else:
         raise UpdateError("当前系统不支持打开桌面安装包。")

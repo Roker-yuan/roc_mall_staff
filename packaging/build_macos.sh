@@ -136,6 +136,8 @@ JS
 codesign --verify --deep --strict "$COLLECTOR"
 
 echo "==> [5/5] 签名 + 打 dmg"
+clang -fobjc-arc -framework AppKit packaging/macos_updater.m -o "$APP/Contents/Helpers/ZheronUpdater"
+sign_code "$APP/Contents/Helpers/ZheronUpdater"
 sign_app_bundle "$APP"
 
 codesign --verify --deep --strict "$APP"
@@ -160,7 +162,7 @@ if command -v create-dmg >/dev/null 2>&1; then
     --hide-extension "ZHERON.app" \
     --app-drop-link 610 175 \
     --app-drop-link-name "Applications" \
-    --volicon "packaging/assets/zheron.icns" \
+    --volicon "packaging/assets/zheron-mac.icns" \
     --no-internet-enable --overwrite \
     "$DMG" "$DMG_ROOT" \
     || { ln -s /Applications "$DMG_ROOT/Applications"; hdiutil create -volname ZHERON -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG"; }

@@ -28,6 +28,7 @@ def test_release_cannot_publish_with_missing_installer_or_checksum(monkeypatch):
 
 def test_stable_and_mac_only_releases_have_correct_installer_requirements(monkeypatch):
     monkeypatch.setenv("VERSION", "v0.2.0")
+    assert "ZHERON-ShopSync-windows-x64-setup.exe" in release_assets.expected_installers("all")
     assert "ZHERON-windows-x64-setup.exe" in release_assets.expected_installers("all")
     assert len(release_assets.expected_installers("macos")) == 2
 

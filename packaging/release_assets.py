@@ -23,8 +23,9 @@ def api(method: str, path: str, body: dict | None = None):
 def expected_installers(platforms: str) -> set[str]:
     names = {"ZHERON-macos-arm64.dmg", "ZHERON-macos-x86_64.dmg"}
     if platforms != "macos":
-        edition = "ShopSync-" if "-beta." in os.environ.get("VERSION", "-beta.") else ""
-        names.add(f"ZHERON-{edition}windows-x64-setup.exe")
+        names.add("ZHERON-ShopSync-windows-x64-setup.exe")
+        if "-beta." not in os.environ.get("VERSION", "-beta."):
+            names.add("ZHERON-windows-x64-setup.exe")
     return names
 
 
@@ -102,7 +103,7 @@ def main() -> None:
             print(f"Verified uploaded installer: {path.name}")
     elif action == "finalize":
         verify_assets(release, os.environ.get("PLATFORMS", "all"))
-        api("PATCH", base + "/releases/" + str(release["id"]), {"draft": False, "prerelease": "-beta." in tag, "make_latest": "false"})
+        api("PATCH", base + "/releases/" + str(release["id"]), {"draft": False, "prerelease": "-beta." in tag, "make_latest": "false" if "-beta." in tag else "true"})
         print("Published " + release["html_url"])
     else:
         raise RuntimeError("Unknown release action")

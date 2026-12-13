@@ -60,9 +60,9 @@ def test_installs_employee_skills_sops_tools_idempotently_and_preserves_changes(
     assert agent.name == "经营分析师"
     assert agent.metadata_json["builtin_role"] == SOURCE
     assert agent.metadata_json["published_to_gallery"] is False
-    assert len(db.exec(select(AgentResourceBinding)).all()) == 11
+    assert len(db.exec(select(AgentResourceBinding)).all()) == 13
     assert len(db.exec(select(GeneralSkill)).all()) == 3
-    assert len(db.exec(select(Skill)).all()) == 3
+    assert len(db.exec(select(Skill)).all()) == 4
     assert len(db.exec(select(AgentUsage)).all()) == 1
     for sop in SOPS:
         SkillCard.model_validate(sop)
@@ -72,8 +72,8 @@ def test_installs_employee_skills_sops_tools_idempotently_and_preserves_changes(
     seed_operations_analyst(db)
     db.commit()
     assert db.exec(select(AgentProfile)).one().persona_prompt == "用户自定义岗位要求"
-    assert len(db.exec(select(Tool)).all()) == 2
-    assert len(db.exec(select(AgentResourceBinding)).all()) == 11
+    assert len(db.exec(select(Tool)).all()) == 3
+    assert len(db.exec(select(AgentResourceBinding)).all()) == 13
 
 
 def test_uses_latest_order_status_decimal_amounts_and_never_returns_customers(data):
@@ -215,3 +215,97 @@ def test_analyst_knowledge_has_searchable_versioned_content_and_survives_reseed(
     seed_operations_analyst(db); db.commit()
     assert db.get(KnowledgeChunk, chunks[0].id).content == "用户补充的经营口径"
     assert len(db.exec(select(KnowledgeChunk)).all()) == 9
+
+
+@pytest.mark.parametrize("platform,kind", [
+    ("tmall", "quick_accountant_orders"), ("jd", "jd_orders"),
+    ("douyin", "orders"), ("pinduoduo", "orders"),
+])
+def test_chat_collection_uses_live_queue(data, platform, kind):
+    from app.core.agent_loop import AgentLoop
+    from app.db.models import ChatSession
+    from app.db.operations_analyst_seed import COLLECT_SKILL, COLLECT_TOOL
+    from app.session.session_schema import ChatTurnRequest
+
+    db, _ = data
+    seed_operations_analyst(db)
+    shop = db.get(ShopConnection, "shop")
+    shop.platform = platform
+    shop.login_state = "connected"
+    session = ChatSession(id="chat", tenant_id="tenant", user_id="owner", agent_id="agent_tenant_operations_analyst",
+                          active_skill_id=COLLECT_SKILL, active_step_id="scope")
+    db.add_all([shop, session])
+    db.commit()
+    loop = AgentLoop(db)
+    request = ChatTurnRequest(tenant_id="tenant", user_id="owner", message="采集一下今日订单")
+    skill = db.exec(select(Skill).where(Skill.skill_id == COLLECT_SKILL)).one()
+    tools = loop._list_enabled_tools("tenant", session.agent_id)
+    assert [t.name for t in loop._step_agent_tools(skill, tools, active_step_id="scope")] == [COLLECT_TOOL]
+
+    def invoke(**args):
+        return loop._execute_tool_call(request, session, ToolCall(name=COLLECT_TOOL, arguments=args))
+
+    directory = invoke(action="list").data
+    assert len(directory["shops"]) == 1 and directory["shops"][0]["default_orders"] == kind
+    session.active_step_id = "execute"
+    args = dict(action="start", shop_id="shop", start_date=directory["today"], end_date=directory["today"], report_kind=kind)
+    result = invoke(**args)
+    assert result.success, result.error
+    run = db.get(ShopRun, result.data["run_id"])
+    assert run.status == "queued" and run.created_by == "owner" and run.platform == platform
+    assert not invoke(**args).success
+    assert invoke(action="progress", run_id=run.id).data["status"] == "queued"
+    run.status = "failed"
+    db.add(run)
+    db.commit()
+    assert invoke(action="progress", run_id=run.id).data["status"] == "failed"
+    assert invoke(action="retry", run_id=run.id).data["status"] == "queued"
+    assert len(db.exec(select(ShopRun)).all()) == 1
+
+
+def test_chat_collection_access_and_batch(data):
+    from app.db.operations_analyst_seed import COLLECT_SKILL, COLLECT_TOOL
+
+    db, _ = data
+    seed_operations_analyst(db)
+    db.add(User(id="member", tenant_id="tenant", role="member", username="member", password_hash="-"))
+    shop = db.get(ShopConnection, "shop")
+    shop.login_state = "connected"
+    db.add(shop)
+    db.commit()
+    executor = ToolExecutor(db)
+    args = dict(action="start", shop_id="shop", start_date="2026-01-01", end_date="2026-01-03",
+                report_kinds=["orders", "refunds"])
+
+    def submit(actor="owner", skill=COLLECT_SKILL, **changes):
+        return executor.execute("tenant", ToolCall(name=COLLECT_TOOL, arguments={**args, **changes}),
+                                skill, "agent_tenant_operations_analyst", actor_id=actor)
+
+    assert not submit(actor="member").success
+    assert not submit(actor=None).success
+    assert not submit(skill="operations_daily").success
+    assert not submit(shop_id="foreign").success
+    assert not submit(end_date="2099-01-01").success
+    assert not submit(report_kinds=["orders", "jd_orders"]).success
+    assert not submit(actor_id="owner").success
+    assert not db.exec(select(ShopRun)).all()
+    assert submit().data["report_kinds"] == ["orders", "refunds"]
+
+
+def test_upgrades_default_analyst_without_replaying_prior_results(data):
+    from app.db.operations_analyst_seed import COLLECT_SKILL, LEGACY_PERSONA, PERSONA
+
+    db, _ = data
+    seed_operations_analyst(db)
+    agent = db.exec(select(AgentProfile)).one()
+    agent.persona_prompt = LEGACY_PERSONA
+    tool = db.exec(select(Tool).where(Tool.name == ANALYZE_TOOL)).one()
+    tool.config_json = {"builtin_role": SOURCE}
+    tool.allowed_skills_json = ["operations_daily", "operations_anomaly", "operations_review"]
+    db.add_all([agent, tool])
+    db.commit()
+    seed_operations_analyst(db)
+    db.commit()
+    assert agent.persona_prompt == PERSONA
+    assert tool.config_json["idempotency"] is False
+    assert COLLECT_SKILL in tool.allowed_skills_json

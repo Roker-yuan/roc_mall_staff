@@ -1463,3 +1463,30 @@ def test_login_settings_and_unbind_preserve_history_and_remove_grants(service, p
         settings = db.get(ShopLoginSettings, "settings-store")
         assert not settings.password_encrypted and settings.reset_session
         assert not db.exec(select(ShopMcpConnector)).first().allowed_shops
+
+
+@pytest.mark.parametrize("platform", list(ShopPlatform))
+def test_delete_run_history(service, platform):
+    client, engine, _ = service
+    scope = {"platform": platform}
+    with Session(engine) as db:
+        for key, state in [("failed", RunState.FAILED), ("done", RunState.SUCCEEDED),
+                           ("active", RunState.RUNNING), ("foreign", RunState.FAILED)]:
+            db.add(ShopRun(id=key, tenant_id="other" if key == "foreign" else "tenant",
+                           platform=platform, connection_id="store", created_by="operator",
+                           start_date=date.today(), end_date=date.today(), status=state))
+        db.add(shop_sync.ShopReport(run_id="done", kind=ReportKind.ORDERS, extension=".csv", sha256="abc", row_count=1))
+        db.commit()
+    assert request(client, "DELETE", "runs/foreign", params=scope).status_code == 404
+    assert request(client, "DELETE", "runs/active", params=scope).status_code == 409
+    wrong = next(p for p in ShopPlatform if p != platform)
+    assert request(client, "DELETE", "runs/done", params={"platform": wrong}).status_code == 404
+    for key in ("done", "failed"):
+        assert request(client, "DELETE", f"runs/{key}", params=scope).status_code == 204
+        assert request(client, "DELETE", f"runs/{key}", params=scope).status_code == 404
+    assert request(client, "POST", "runs/failed/retry", params=scope).status_code == 404
+    history = request(client, "GET", "runs/history", params={**scope, "connection_id": "store"}).json()
+    assert history["total"] == 1 and history["latest_run"]["id"] == "active"
+    assert [row["id"] for row in request(client, "GET", "runs", params=scope).json()] == ["active"]
+    with Session(engine) as db:
+        assert db.get(shop_sync.ShopReport, ("done", ReportKind.ORDERS)) is not None

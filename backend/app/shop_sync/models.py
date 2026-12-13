@@ -171,6 +171,8 @@ class ShopRun(SQLModel, table=True):
     error: str | None = None
     created_at: datetime = Field(default_factory=utc_now, index=True)
 
+    deleted_at: datetime | None = None
+
     def requested_reports(self) -> tuple[ReportKind, ...]:
         if self.report_kinds:
             return tuple(ReportKind(kind) for kind in self.report_kinds)

@@ -20,7 +20,7 @@ from app.security.auth import create_access_token
 from app.shop_sync.models import (
     LoginState, ReportKind, RunState, ShopConnection, ShopMcpConnector, ShopPlatform, ShopReport, ShopRun,
 )
-from app.shop_sync.migrations import migrate_mcp_permissions, migrate_report_batches
+from app.shop_sync.migrations import migrate_mcp_permissions, migrate_report_batches, migrate_run_history
 from app.shop_sync.worker import BrowserError, ShopWorker, VerificationRequired
 
 ROOT = "/api/enterprise/shop-sync"
@@ -295,9 +295,12 @@ def test_legacy_shop_run_migrates_without_changing_requested_report():
              "refunds", "succeeded", None, "2026-12-04"),
         )
         migrate_report_batches(connection)
+        migrate_run_history(connection)
         migrate_report_batches(connection)
+        migrate_run_history(connection)
     with Session(engine) as db:
         run = db.get(ShopRun, "legacy")
+        assert run.deleted_at is None
         assert run.requested_reports() == (ReportKind.REFUNDS,)
         assert run.report_kinds is None and run.status == RunState.SUCCEEDED
 

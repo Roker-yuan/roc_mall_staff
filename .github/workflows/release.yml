@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         # Beta releases target desktop testers on Windows and macOS.
-        os: ${{ fromJSON(inputs.platforms == 'macos' && '["macos-15","macos-15-intel"]' || contains(inputs.version || github.ref_name, '-beta.') && '["windows-latest","macos-15","macos-15-intel"]' || '["windows-latest","macos-15","macos-15-intel","ubuntu-latest"]') }}
+        os: ${{ fromJSON(inputs.platforms == 'macos' && '["macos-15","macos-15-intel"]' || contains(inputs.version || github.ref_name, '-beta.') && '["windows-latest","macos-15","macos-15-intel"]' || '["windows-latest","windows-2025","macos-15","macos-15-intel","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -150,9 +150,9 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
-          STAFFDECK_BETA: ${{ contains(inputs.version || github.ref_name, '-beta.') }}
+          SHOP_SYNC_BUILD: ${{ matrix.os == 'windows-2025' || contains(inputs.version || github.ref_name, '-beta.') }}
         run: |
-          ./packaging/build_windows.ps1 -ShopSyncEdition:($env:STAFFDECK_BETA -eq 'true')
+          ./packaging/build_windows.ps1 -ShopSyncEdition:($env:SHOP_SYNC_BUILD -eq 'true')
 
       - name: Build macOS disk image
         if: runner.os == 'macOS'

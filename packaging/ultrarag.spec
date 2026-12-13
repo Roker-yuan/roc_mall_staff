@@ -11,7 +11,7 @@ BACKEND = Path.cwd()                      # 约定在 backend/ 下执行
 REPO = BACKEND.parent
 DIST = REPO / "frontend-enterprise" / "dist"
 ASSETS = REPO / "packaging" / "assets"
-ICNS = ASSETS / "zheron.icns"
+ICNS = ASSETS / "zheron-mac.icns"
 ICO = ASSETS / "zheron.ico"
 assert DIST.exists(), "先构建前端：npm --prefix frontend-enterprise run build"
 
@@ -38,6 +38,9 @@ datas = [
     (str(BACKEND / "app" / "db" / "seed_fixtures"), "app/db/seed_fixtures"),
     (str(BACKEND / "mock_servers"), "mock_servers"),
 ] + collect_data_files("tzdata")
+
+if sys.platform == "darwin":
+    datas.append((str(ASSETS / "zheron-status.png"), "packaging/assets"))
 
 hiddenimports = (
     collect_submodules("uvicorn")

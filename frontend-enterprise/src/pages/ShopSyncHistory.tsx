@@ -1,4 +1,6 @@
-import { ChevronLeft, ChevronRight, Download, FolderOpen } from 'lucide-react';
+import { useState } from 'react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ChevronLeft, ChevronRight, Download, FolderOpen, Trash2 } from 'lucide-react';
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui';
 import { ShopPlatform, ShopRunState } from '@/enums/shopSync';
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
@@ -28,6 +30,7 @@ type Props = {
   onReportChange: (report: ReportSelection | 'all') => void;
   onPageChange: (page: number) => void;
   onDownload: (run: ShopRun, report: ShopReport) => void;
+  onDelete: (run: ShopRun) => void;
   onRetry: (run: ShopRun) => void;
   onLogin: () => void;
   canLogin: boolean;
@@ -35,7 +38,8 @@ type Props = {
 };
 
 export default function ShopSyncHistory({ history, platform, reports, loading, hasShop, status, report, page, locked,
-  pageSize = HISTORY_PAGE_SIZE, canRetry, onStatusChange, onReportChange, onPageChange, onDownload, onRetry, onLogin, canLogin, onImported }: Props) {
+  pageSize = HISTORY_PAGE_SIZE, canRetry, onStatusChange, onReportChange, onPageChange, onDownload, onDelete, onRetry, onLogin, canLogin, onImported }: Props) {
+  const [deleteTarget, setDeleteTarget] = useState<ShopRun>();
   const pages = Math.max(1, Math.ceil(history.total / pageSize));
 
   return (
@@ -107,6 +111,13 @@ export default function ShopSyncHistory({ history, platform, reports, loading, h
                       {run.status === ShopRunState.Failed && <Button size="sm" variant="outline" disabled={!canRetry} onClick={() => onRetry(run)}>补跑</Button>}
                       {run.status === ShopRunState.Failed && platform === ShopPlatform.Tmall && requestedReports(run).length === 1 && requestedReports(run)[0] === 'quick_accountant_orders' && <ManualQuickAccountantImport run={run} disabled={locked} onImported={() => onImported?.()} />}
                       {run.status === ShopRunState.WaitingLogin && <Button size="sm" variant="outline" disabled={!canLogin} onClick={onLogin}>重新登录</Button>}
+                      {(run.status === ShopRunState.Failed || run.status === ShopRunState.Succeeded) && (
+                        <Button type="button" size="sm" variant="ghost" disabled={locked}
+                          className="gap-1 px-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => setDeleteTarget(run)}>
+                          <Trash2 aria-hidden="true" className="size-3.5" />删除
+                        </Button>
+                      )}
                     </div></td>
                   </tr>
                 );
@@ -132,6 +143,11 @@ export default function ShopSyncHistory({ history, platform, reports, loading, h
           </div>}
         </footer>
       )}
+      {deleteTarget && <ConfirmDialog open title="删除这条采集记录？" confirmText="确认删除"
+        description={<>{requestedReports(deleteTarget).map(kind => reportName(kind, platform)).join('、')} · {periodText(deleteTarget)}
+          <br />删除后无法在采集记录中找回，已归档的报表文件和分析数据会保留。</>}
+        onOpenChange={open => { if (!open) setDeleteTarget(undefined); }}
+        onConfirm={() => onDelete(deleteTarget)} loading={locked} />}
     </section>
   );
 }

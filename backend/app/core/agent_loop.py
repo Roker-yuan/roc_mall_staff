@@ -4540,6 +4540,7 @@ class AgentLoop:
                 tool_call,
                 chat_session.active_skill_id,
                 chat_session.agent_id,
+                actor_id=request.user_id,
             )
         finished_payload = tool_result.model_dump(mode="json")
         if tool_call_id:

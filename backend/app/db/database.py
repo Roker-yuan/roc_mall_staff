@@ -71,6 +71,7 @@ def init_db() -> None:
         migrate_open_request,
         migrate_report_batches,
         migrate_report_kind,
+        migrate_run_history,
         migrate_shop_platforms,
         migrate_shop_session,
         migrate_store_scoping,
@@ -83,6 +84,7 @@ def init_db() -> None:
             migrate_store_scoping(connection)
             migrate_report_kind(connection)
             migrate_report_batches(connection)
+            migrate_run_history(connection)
             migrate_open_request(connection)
             migrate_shop_session(connection)
             migrate_shop_platforms(connection)
@@ -91,6 +93,7 @@ def init_db() -> None:
         with engine.begin() as connection:
             migrate_mcp_permissions(connection)
             migrate_report_batches(connection)
+            migrate_run_history(connection)
     _migrate_sqlite_skill_schema()
 
 

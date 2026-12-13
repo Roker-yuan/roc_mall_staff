@@ -22,7 +22,6 @@ DEFAULT_PORT_RANGE_START = 9826
 DEFAULT_PORT_RANGE_END = 9852
 _MACOS_DELEGATE_REF = None
 _MACOS_INSTANCE_LOCK_HANDLE = None
-STAFFDECK_ICON_PNG = ("packaging", "assets", "zheron.png")
 
 
 def build_server_config() -> dict:
@@ -135,10 +134,6 @@ def _resource_path(*parts: str) -> str | None:
         if candidate.exists():
             return str(candidate)
     return None
-
-
-def _staffdeck_icon_png_path() -> str | None:
-    return _resource_path(*STAFFDECK_ICON_PNG)
 
 
 def _health_ok(url: str) -> bool:
@@ -283,14 +278,11 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
     logger = logging.getLogger("staffdeck.runtime")
     version = desktop_build().version or "版本未知"
 
-    def load_app_icon(point_size: float | None = None):
-        icon_path = _staffdeck_icon_png_path()
+    def load_app_icon(filename: str):
+        icon_path = _resource_path("packaging", "assets", filename)
         if not icon_path:
             return None
-        image = AppKit.NSImage.alloc().initWithContentsOfFile_(icon_path)
-        if image is not None and point_size is not None:
-            image.setSize_((point_size, point_size))
-        return image
+        return AppKit.NSImage.alloc().initWithContentsOfFile_(icon_path)
 
     # WebKit registers its block argument signatures on NSObject. Let PyObjC
     # infer them from that metadata when creating the delegate selectors.
@@ -564,8 +556,9 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
             )
             button = self.status_item.button()
             if button is not None:
-                status_icon = load_app_icon(18)
+                status_icon = load_app_icon("zheron-status.png")
                 if status_icon is not None:
+                    status_icon.setSize_((18, 18))
                     status_icon.setTemplate_(False)
                     button.setImage_(status_icon)
                     button.setImagePosition_(AppKit.NSImageOnly)
@@ -580,9 +573,11 @@ def _run_macos_dock_app(cfg: dict, url: str) -> int:
     app = AppKit.NSApplication.sharedApplication()
     # Regular：常规 GUI app，进 Dock、可激活
     app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
-    dock_icon = load_app_icon()
-    if dock_icon is not None:
-        app.setApplicationIconImage_(dock_icon)
+    # Packaged apps use the bundle icon directly, including before launch.
+    if not getattr(sys, "frozen", False):
+        dock_icon = load_app_icon("zheron-mac.icns")
+        if dock_icon is not None:
+            app.setApplicationIconImage_(dock_icon)
     delegate = AppDelegate.alloc().init()
     # PyObjC 不总是按 Python 预期保留 delegate，模块级引用保证菜单和事件代理常驻。
     _MACOS_DELEGATE_REF = delegate

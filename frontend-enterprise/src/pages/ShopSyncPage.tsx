@@ -12,6 +12,7 @@ import { api, TENANT_ID } from '@/api/client';
 import { ShopBindingState, ShopLoginState, ShopPlatform, ShopReportKind, ShopRunState } from '@/enums/shopSync';
 import { StatusBadge } from './scheduled-tasks/StatusBadge';
 import type { BadgeTone } from './scheduled-tasks/shared';
+import DesktopSessionPanel from './DesktopSessionPanel';
 import ShopAccountSettings from './ShopAccountSettings';
 import { useWorkspacePreferences } from '@/lib/workspace-preferences';
 import { notify } from '@/components/ui/app-toast';
@@ -568,6 +569,10 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
           </div>
         </aside>
       </section>}
+
+      {task && (task.report_kind === ShopReportKind.QuickAccountantOrders ||
+        task.current_report_kind === ShopReportKind.QuickAccountantOrders) &&
+        <DesktopSessionPanel key={task.id} runId={task.id} active={!!activeRun} />}
 
       {(actionError || pollError) && (
         <p role="alert" className="rounded-lg border border-destructive/30 px-4 py-3 text-sm text-destructive">

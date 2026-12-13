@@ -519,7 +519,8 @@ def test_native_session_independent_from_browser_but_never_unbound(state, expect
     assert not native_export_allowed(shop, [ReportKind.QUICK_ACCOUNTANT_ORDERS])
 
 
-def test_native_ax_export_flow_filters_verifies_downloads_and_restores(tmp_path):
+@pytest.mark.parametrize("change", [None, "date", "prompt"])
+def test_native_ax_export_flow_filters_verifies_downloads_and_restores(tmp_path, change):
     """Exercise the real collector against a synthetic native AX application tree."""
     nodes = {
         "app": {"AXRole": "AXApplication", "AXWindows": ["window"]},
@@ -646,11 +647,33 @@ def test_native_ax_export_flow_filters_verifies_downloads_and_restores(tmp_path)
         actions.append("archive")
 
     request["archive_download"] = archive
-    assert task.export("Fixture123") == {
-        "status": "ok",
-        "identity": "bound-id",
-        "filename": "report.xlsx",
-    }
+    from app.computer_use import DesktopSession, Interrupted
+    if change:
+        with pytest.raises(Interrupted), DesktopSession("tenant", "changed", {"app"}) as session:
+            checkpoint = session.checkpoint
+
+            def mutate(label=None):
+                checkpoint(label)
+                if label == "导出并验证密码" and change == "date":
+                    nodes["page"]["AXURL"] = nodes["page"]["AXURL"].replace("2026-12-05", "2026-12-03")
+                if label == "核对千牛工作台" and "generate" in actions and change == "prompt":
+                    nodes["password-panel"]["AXChildren"].remove("password")
+
+            session.checkpoint = mutate
+            task.export("Fixture123")
+        assert actions.count("generate") == int(change == "prompt")
+        assert "AXValue" not in nodes["password"]
+        assert "confirm" not in actions and "archive" not in actions
+        return
+    with DesktopSession("tenant", "native-flow", {"app"}) as session:
+        assert task.export("Fixture123") == {
+            "status": "ok",
+            "identity": "bound-id",
+            "filename": "report.xlsx",
+        }
+    assert session.state == "finished"
+    assert session.events[-3:] == ["校验并归档", "关闭快计师页签", "任务结束"]
+    assert "Fixture123" not in str(session.snapshot())
     assert workbook_ready(staging / "report.xlsx")
     assert nodes["window"]["AXMinimized"] is True
     assert (
@@ -696,3 +719,45 @@ def test_native_bridge_cleanup_and_sanitized_errors(monkeypatch, caplog, fail):
             "filename": "report.xlsx"
         }
     pool.__exit__.assert_called_once()
+
+
+@pytest.mark.parametrize("case", ["same", "nested", "unrelated", "other_field", "key_failure"])
+def test_directory_confirmation_scope_is_temporary(tmp_path, case):
+    nodes = {
+        "app": {"AXFocusedWindow": "save" if case == "same" else "sheet"},
+        "save": {"AXIdentifier": "save-panel"},
+        "sheet": {"AXIdentifier": "other" if case == "unrelated" else "GoToWindow",
+                  "AXChildren": ["other" if case == "other_field" else "field"]},
+        "field": {"AXRole": "AXTextField", "AXIdentifier": "PathTextField"},
+        "other": {"AXRole": "AXTextField", "AXIdentifier": "PathTextField"},
+    }
+    driver = fake_ax(nodes)
+    driver.target_window = "save"
+    task = MacQuickAccountantWindow.__new__(MacQuickAccountantWindow)
+    task.driver = driver
+    task.destination = tmp_path / "report.xlsx"
+
+    def check():
+        if driver.target_window != nodes["app"]["AXFocusedWindow"]:
+            raise QuickAccountantError("wrong window")
+
+    def key(code, *, system_dialog):
+        check()
+        assert code == 36 and system_dialog
+        assert nodes["field"]["AXValue"] == str(tmp_path)
+        if case == "key_failure":
+            raise QuickAccountantError("failed")
+
+    driver.assert_frontmost.side_effect = check
+    driver.key.side_effect = key
+    args = node(driver, "app"), node(driver, "field")
+    if case in ("same", "nested"):
+        task._confirm_directory(*args)
+        driver.key.assert_called_once()
+    else:
+        with pytest.raises(QuickAccountantError):
+            task._confirm_directory(*args)
+        if case != "key_failure":
+            driver.key.assert_not_called()
+            assert "AXValue" not in nodes["field"]
+    assert driver.target_window == "save"

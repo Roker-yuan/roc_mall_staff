@@ -8,6 +8,7 @@ const { runDouyin } = require("./douyin.cjs");
 const { runJD } = require("./jd.cjs");
 const { runPinduoduo } = require("./pinduoduo.cjs");
 let verificationPage;
+let collectorHidden = false;
 const marketingOrigin = "https://one.alimama.com";
 const marketingLoginOrigin = "https://pass.alimama.com";
 const marketingDownloadCenter = `${marketingOrigin}/index.html#!/report/download-list`;
@@ -52,8 +53,14 @@ async function respond(line, profileSession, verificationFile) {
     await send({ status: "progress", stage });
   };
   try {
+    if (collectorHidden) {
+      collectorHidden = false;
+      await app.dock.show();
+    }
     const config = readConfig();
     request = JSON.parse(line);
+    // A manually opened workbench can share the collector's profile.
+    const existingWindows = request.operation === "export" ? BaseWindow.getAllWindows() : [];
     if (request.operation === "login" && request.resetSession) {
       await profileSession.clearStorageData();
       await profileSession.clearCache();
@@ -81,6 +88,19 @@ async function respond(line, profileSession, verificationFile) {
       result = await runPinduoduo(request, config, profileSession, progress, { openWindow, beginDownload, waitFor, fail });
     } else {
       result = await runCommand(request, config, profileSession, verificationFile, progress);
+    }
+    if (existingWindows.some(window => !window.isDestroyed())) {
+      result.workbenchOpen = true;
+    } else if (request.operation === "export" && result.status === "ok" && config.homeUrl) {
+      // Never persist temporary login cookies just to bridge consecutive exports.
+      const cookies = await profileSession.cookies.get({ url: config.homeUrl }).catch(() => []);
+      if (cookies.length && cookies.every(cookie => cookie.session)) {
+        result.sessionOnly = true;
+        if (app.dock) {
+          app.dock.hide();
+          collectorHidden = true;
+        }
+      }
     }
   } catch (error) {
     try {

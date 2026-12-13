@@ -112,6 +112,7 @@ class ToolExecutor:
         from app.db.operations_analyst_seed import SOURCE, CATALOG_TOOL, ANALYZE_TOOL, COLLECT_TOOL, COLLECT_SKILL
         from app.paths import user_data_dir
         from app.shop_sync.analysis import analyze, catalog
+        from app.tools import desktop_tasks
 
         agent = self.db.get(AgentProfile, agent_id) if agent_id else None
         owner = self.db.get(User, (agent.metadata_json or {}).get("owner_user_id")) if agent else None
@@ -121,14 +122,12 @@ class ToolExecutor:
                 and (tool.config_json or {}).get("builtin_role") == SOURCE):
             return self._error(tool.name, "NOT_ALLOWED", "经营数据工具仅供管理员的内置经营分析师使用。")
         try:
-            if tool.name == COLLECT_TOOL:
-                from app.shop_sync.analyst_collection import collection
-
+            if tool.name in (COLLECT_TOOL, desktop_tasks.NAME):
                 actor = self.db.get(User, actor_id) if actor_id else None
                 if not (actor and actor.tenant_id == tenant_id and actor.role == "admin"
                         and active_skill_id == COLLECT_SKILL):
                     return self._error(tool.name, "NOT_ALLOWED", "请由当前组织管理员通过店铺报表采集流程操作。")
-                data = collection(self.db, tenant_id, actor.id, arguments)
+                data = desktop_tasks.invoke(self.db, tenant_id, actor.id, agent_id, active_skill_id, tool.name, arguments)
             elif tool.name == CATALOG_TOOL and arguments == {}:
                 data = catalog(self.db, tenant_id)
             elif tool.name == ANALYZE_TOOL:
@@ -140,11 +139,11 @@ class ToolExecutor:
             self.db.rollback()
             return self._error(tool.name, "COLLECTION_ERROR", str(exc.detail))
         except ValueError:
-            if tool.name == COLLECT_TOOL:
+            if tool.name in (COLLECT_TOOL, desktop_tasks.NAME):
                 return self._error(tool.name, "INVALID_ARGUMENTS", "请核对店铺、日期及平台报表编号，单份与多份参数不可混用。")
             return self._error(tool.name, "INVALID_ARGUMENTS", "请使用可访问的店铺编号和连续 1 至 93 天的日期范围。")
         except Exception:
-            if tool.name == COLLECT_TOOL:
+            if tool.name in (COLLECT_TOOL, desktop_tasks.NAME):
                 self.db.rollback()
                 return self._error(tool.name, "COLLECTION_ERROR", "无法确认采集状态，请先查询采集记录。")
             return self._error(tool.name, "ANALYSIS_ERROR", "无法读取经营数据，请检查归档存储和采集记录。")

@@ -40,6 +40,7 @@ from app.shop_sync.models import (
 )
 from app.shop_sync.protected_settings import ShopSecretError, unprotect_export_password, unprotect_login_password
 from app.shop_sync.models import ShopLoginSettings
+from app import computer_use
 from app.shop_sync.quick_accountant import QuickAccountantError, export_orders as export_quick_accountant_orders
 from app.shop_sync.reports import ReportError, import_report
 from app.shop_sync.storage import StorageError
@@ -101,6 +102,8 @@ class ElectronBrowser:
         self.config = config.resolve()
         self.embedded = embedded
         self.processes: dict[str, tuple[subprocess.Popen[str], Queue[str]]] = {}
+        self.idle_deadlines: dict[str, float] = {}
+        self.session_only: set[str] = set()
         self.export_timeout = export_timeout
         self.stop = stop
 
@@ -111,11 +114,24 @@ class ElectronBrowser:
         for profile in list(self.processes):
             self._close(profile)
 
+    def release_profile(self, profile: Path) -> None:
+        if str(profile) in self.session_only:
+            self.idle_deadlines[str(profile)] = time.monotonic() + 15
+        else:
+            self.close_profile(profile)
+
+    def reap_idle(self) -> None:
+        for profile, deadline in list(self.idle_deadlines.items()):
+            if time.monotonic() >= deadline:
+                self._close(profile)
+
     def close_profile(self, profile: Path) -> None:
         if str(profile) in self.processes:
             self._close(str(profile))
 
     def _close(self, profile: str) -> None:
+        self.idle_deadlines.pop(profile, None)
+        self.session_only.discard(profile)
         process, _ = self.processes.pop(profile)
         if process.stdin:
             try:
@@ -169,6 +185,8 @@ class ElectronBrowser:
         request = request.copy()
         on_progress = request.pop("on_progress", None)
         profile = str(request["profile"])
+        self.idle_deadlines.pop(profile, None)
+        self.session_only.discard(profile)
         try:
             current = self.processes.get(profile)
             if current and current[0].poll() is not None:
@@ -197,6 +215,8 @@ class ElectronBrowser:
                     raise BrowserError("内嵌浏览器进程提前退出，请重新打开采集窗口")
                 result = _decode_browser_line(line)
                 if result.get("status") != "progress":
+                    if result.get("sessionOnly"):
+                        self.session_only.add(profile)
                     return _browser_result(result)
                 if on_progress and isinstance(result.get("stage"), str):
                     on_progress(result["stage"])
@@ -495,6 +515,7 @@ class ShopWorker:
         db.commit()
         row = db.get(ShopConnection, run.connection_id)
         login_error = None
+        collected_profile: Path | None = None
         report_errors = []
         failed_kinds = []
         try:
@@ -515,7 +536,9 @@ class ShopWorker:
                     db.add(run)
                     db.commit()
                 try:
-                    self._collect(db, row, run, kind)
+                    profile = self._collect(db, row, run, kind)
+                    if profile is not None:
+                        collected_profile = profile
                 except VerificationRequired as exc:
                     login_error = str(exc)
                     if run.report_kinds:
@@ -531,6 +554,15 @@ class ShopWorker:
                         db.commit()
                     label = REPORT_LABELS[kind]
                     report_errors.append(f"{label}采集失败。{exc}")
+        except computer_use.Interrupted as exc:
+            # A stop ends the entire batch. A committed download remains valid
+            # even when the user stops during tab cleanup.
+            db.rollback()
+            failed_kinds = [k for k in kinds if not db.get(ShopReport, (run.id, k))]
+            if failed_kinds:
+                report_errors.append(str(exc))
+            else:
+                logger.info("采集已归档，清理页签时停止，任务 %s", run.id)
         except LoginRequired as exc:
             login_error = str(exc)
         except (BrowserError, ReportError) as exc:
@@ -562,7 +594,16 @@ class ShopWorker:
         db.add(run)
         db.commit()
 
-    def _collect(self, db: Session, row: ShopConnection, run: ShopRun, kind: ReportKind) -> None:
+        # Keep one session for the whole batch, including verification and retries.
+        if collected_profile is not None and run.status == RunState.SUCCEEDED:
+            close = getattr(self.browser, "release_profile", None) or getattr(self.browser, "close_profile", None)
+            if close:
+                try:
+                    close(collected_profile)
+                except Exception:
+                    logger.exception("Could not close collector after successful run %s", run.id)
+
+    def _collect(self, db: Session, row: ShopConnection, run: ShopRun, kind: ReportKind) -> Path | None:
         staging = self.root / "staging"
         staging.mkdir(parents=True, exist_ok=True)
         checkpoint = self.root / "reports" / run.id / f".{kind.value}-pending.json"
@@ -616,7 +657,15 @@ class ShopWorker:
                 password = unprotect_export_password(encrypted, row) if encrypted else None
                 if sys.platform == "darwin":
                     command["archive_download"] = archive_download
-                result = self.quick_accountant(command, waiting_for_password, password)
+                    from app.desktop_vision import navigator
+                    from app.shop_sync.macos_accessibility import MacAX
+
+                    with computer_use.DesktopSession(run.tenant_id, run.id, MacAX.BUNDLE_IDS) as desktop:
+                        desktop.model = navigator(db, run.tenant_id)
+                        desktop.checkpoint("查找店铺窗口")
+                        result = self.quick_accountant(command, waiting_for_password, password)
+                else:
+                    result = self.quick_accountant(command, waiting_for_password, password)
             elif self.platform in (ShopPlatform.DOUYIN, ShopPlatform.JD, ShopPlatform.PINDUODUO):
                 def waiting_for_download(stage: str) -> None:
                     if stage == RunState.WAITING_PLATFORM_DOWNLOAD:
@@ -639,6 +688,9 @@ class ShopWorker:
                 checkpoint.unlink(missing_ok=True)
             except OSError:
                 logger.warning("Could not remove shop report checkpoint for %s", run.id)
+            if kind == ReportKind.QUICK_ACCOUNTANT_ORDERS or result.get("workbenchOpen"):
+                return None
+            return Path(command["profile"])
 
 
 @contextmanager
@@ -698,6 +750,7 @@ def _serve_platform(
             worker.recover(db)
         logger.info("店铺采集器已启动：%s", platform)
         while not stop.is_set():
+            browser.reap_idle()
             with Session(engine) as db:
                 worked = worker.once(db)
             if not worked:

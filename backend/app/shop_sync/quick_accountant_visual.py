@@ -8,9 +8,10 @@ import time
 from types import SimpleNamespace
 
 from app.shop_sync.macos_visual import MIN_CONFIDENCE, VisualWindow, date_key, ledger_stamp, text_key
+from app import computer_use
 from app.shop_sync.quick_accountant import QuickAccountantError
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("staffdeck.shop_sync.quick_accountant_visual")
 
 
 class VisualQuickAccountant:
@@ -19,6 +20,13 @@ class VisualQuickAccountant:
         self.visual = visual or VisualWindow(owner)
 
     def phase(self, name):
+        computer_use.step({
+            "open_application": "识别千牛应用菜单", "open_installed_app": "我的应用 → 快计师",
+            "filter_payment_dates": "筛选付款日期", "submit_export": "提交导出",
+            "verify_and_wait_for_report": "等待新报表", "verify_export_password": "本机验证导出密码",
+            "export_password_verified": "密码验证通过", "download_and_archive": "下载本次报表",
+            "complete": "下载完成",
+        }[name])
         logger.info("Mac 可视化采集 task=%s phase=%s", self.owner.request["runId"], name)
 
     @staticmethod
@@ -82,6 +90,51 @@ class VisualQuickAccountant:
         )
         self.owner._wait(signed_in, 20, "从我的应用打开快计师后未进入对应店铺工作台")
 
+    def navigate_orders(self, order_form, session):
+        # Only reversible navigation. Export, password and download never go
+        # through a model. Re-evaluate the page after every single click.
+        aliases = ("订单列表", "订单查询", "交易订单", "订单明细")
+        visited = set()
+        for _ in range(4):
+            frame = self.visual.capture()
+            self.visual.check_shop(frame)
+            if order_form(frame):
+                return
+            target = next((label for label in ("订单管理", "交易管理")
+                           if label not in visited and frame.find(label)), None)
+            if not target:
+                choices = tuple(label for label in aliases if label not in visited and frame.find(label))
+                if not choices or not session.model:
+                    break
+                session.checkpoint("视觉模型识别订单入口")
+                try:
+                    target = session.model(session.snapshot()["preview"], choices)
+                except Exception:
+                    raise QuickAccountantError("视觉模型不可用，未点击未确认的订单入口") from None
+                if target not in choices:
+                    break
+
+            def decide(observed):
+                self.visual.check_shop(observed)
+                if order_form(observed):
+                    return None
+                word = observed.find(target)
+                return (target, word.x, word.y, observed.bounds) if word else None
+
+            def advanced(observed):
+                return order_form(observed) or any(
+                    name not in visited and observed.find(name) for name in ("订单管理", *aliases)
+                )
+
+            visited.add(target)
+            def verify(observed):
+                return advanced(observed) or self.owner._wait(lambda: advanced(self.visual.capture()), 12)
+
+            if not session.execute("打开" + target, self.visual.capture, decide,
+                                   lambda action: self.visual.click(action[0]), verify):
+                break
+        raise QuickAccountantError("未确认订单管理页面，请检查快计师菜单后补跑")
+
     def filtered(self):
         self.visual.check_shop()
 
@@ -89,7 +142,9 @@ class VisualQuickAccountant:
             start, end = self.date_fields(frame)
             return start and end
 
-        if not order_form(self.visual.capture()):
+        if session := computer_use.current():
+            self.navigate_orders(order_form, session)
+        elif not order_form(self.visual.capture()):
             self.visual.click("交易管理")
 
             def order_destination():
@@ -327,13 +382,28 @@ class VisualQuickAccountant:
         if not password:
             raise QuickAccountantError("请先在该店铺设置保存快计师导出密码")
         self.phase("filter_payment_dates")
+        session = computer_use.current()
+        paused = session.paused_seconds if session else 0
         self.filtered()
         before = set(self.report_entries(self.visual.capture(), include_pending=True))
         for label in ("合并至主订单", "不导出退款"):
             self.visual.click(label)
         self.visual.check_shop()
         self.phase("submit_export")
-        self.visual.click("开始导出")
+
+        def submit(frame):
+            self.visual.check_shop(frame)
+            if session and session.paused_seconds != paused:
+                # A handoff can change filters behind the modal. If the dates
+                # are obscured, do not assume the previous selection survived.
+                start, end = self.date_fields(frame)
+                if not (start and end and frame.value_at(start, self.owner.start)
+                        and frame.value_at(end, self.owner.end) and self.main_order_selected(frame)
+                        and frame.find("付款时间")):
+                    raise computer_use.Interrupted("接管后无法核对付款日期，未提交导出")
+            return frame.find("开始导出")
+
+        self.visual.click("开始导出", resolve=submit)
 
         self.phase("verify_and_wait_for_report")
 

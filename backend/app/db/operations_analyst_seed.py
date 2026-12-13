@@ -1,7 +1,12 @@
 """The built-in operating analyst: repeatable installation, private to admins."""
 from __future__ import annotations
 
+from copy import deepcopy
+
 from sqlmodel import Session, select
+from app.tools.desktop_tasks import NAME as DESKTOP_TOOL, SCHEMA as DESKTOP_SCHEMA
+from app.db.models import AgentResourceBinding
+from app.agents.branching import update_branch_skill
 
 from app.agents.branching import ensure_agent_skill_branch, ensure_private_resource_binding, user_creator_metadata, ensure_agent_private_knowledge_branch, ensure_knowledge_base_version
 from app.db.models import AgentProfile, AgentUsage, GeneralSkill, Skill, SkillVersion, Tool, User, KnowledgeBase, KnowledgeDocument, KnowledgeBucket, KnowledgeChunk, KnowledgeConcept
@@ -31,6 +36,7 @@ COLLECTION_EXAMPLES = [
     "采集一下今日订单", "把刚才缺的数据补采一下", "同步昨天的退款和订单", "拉取近七天的推广报表",
     "采集京东商品明细", "更新拼多多货款数据", "抖音精选联盟订单采完了吗", "查一下采集进度", "补跑刚才失败的任务",
 ]
+DESKTOP_INSTRUCTION = "明确要求电脑操控快计师时改用 zheron.computer_use，workflow=qianniu.quick_accountant，不传报表类型，不重复提交。"
 COLLECTION_SOP = {
     "skill_id": COLLECT_SKILL, "name": "店铺报表采集", "version": "1.0.0", "business_domain": "shop_operations",
     "description": "按用户指令发起各平台订单、售后、商品、推广等报表采集，查询进度或补跑。支持承接上一轮分析缺口。",
@@ -45,9 +51,10 @@ COLLECTION_SOP = {
          "allowed_actions": [f"call_tool:{COLLECT_TOOL}", "ask_clarification", "continue_flow"]},
         {"node_id": "execute", "name": "执行采集或查询", "type": "tool_call",
          "instruction": "调用 zheron.shop_collection。明确要求新采集才用 start，按店传 shop_id、start_date、end_date 和 report_kind 或 report_kinds。"
+                        f"{DESKTOP_INSTRUCTION}"
                         "仅查询用 progress；用户明确补跑失败任务才用 retry，两者只传 action 和真实 run_id。不得反复提交、轮询或擅自改日期。"
                         "若要求采集后分析且已归档，调用 zheron.shop_analyze，传 shop_ids、start_date、end_date，以新归档为准。",
-         "allowed_actions": [f"call_tool:{COLLECT_TOOL}", f"call_tool:{ANALYZE_TOOL}", "ask_clarification", "continue_flow"]},
+         "allowed_actions": [f"call_tool:{COLLECT_TOOL}", f"call_tool:{DESKTOP_TOOL}", f"call_tool:{ANALYZE_TOOL}", "ask_clarification", "continue_flow"]},
         {"node_id": "report", "name": "反馈采集结果", "type": "response",
          "instruction": "说明店铺、报表、日期、任务编号和真实状态。等待登录、验证或失败时说明下一步。未归档时可以让用户稍后追问进度，不能承诺自动回访。",
          "allowed_actions": ["answer_user"]},
@@ -56,6 +63,11 @@ COLLECTION_SOP = {
     "edges": [{"source_node_id": "scope", "next_node_id": "execute", "condition": "已确定采集或查询范围"},
               {"source_node_id": "execute", "next_node_id": "report", "condition": "已获取工具结果或错误"}],
 }
+# Exact-match migration only. Leave custom copies and archived branches alone.
+LEGACY_COLLECTION_SOP = deepcopy(COLLECTION_SOP)
+_legacy_execute = LEGACY_COLLECTION_SOP["nodes"][1]
+_legacy_execute["instruction"] = _legacy_execute["instruction"].replace(DESKTOP_INSTRUCTION, "")
+_legacy_execute["allowed_actions"].remove(f"call_tool:{DESKTOP_TOOL}")
 COLLECTION_SCHEMA = {"type": "object", "properties": {
     "action": {"type": "string", "enum": ["list", "start", "progress", "retry"]},
     "shop_id": {"type": "string"}, "run_id": {"type": "string"},
@@ -232,9 +244,13 @@ def seed_operations_analyst(db: Session):
                     name=skill.name, description=skill.description, business_domain=skill.business_domain,
                     content_json=content, status="published"))
             ensure_private_resource_binding(db, tenant, agent.id, "skill", skill.id)
-            ensure_agent_skill_branch(db, tenant, agent.id, skill)
+            branch = ensure_agent_skill_branch(db, tenant, agent.id, skill)
+            if (skill.skill_id == COLLECT_SKILL and branch.status == "active"
+                    and branch.sync_state == "synced" and branch.content_json == LEGACY_COLLECTION_SOP):
+                update_branch_skill(db, tenant, agent.id, skill, COLLECTION_SOP, "为默认采集流程添加电脑操控")
         analysis_skills = [s["skill_id"] for s in SOPS if s["skill_id"] != COLLECT_SKILL]
         for name, label, description, schema in [
+            (DESKTOP_TOOL, "电脑操控", "通过已授权流程操作本机应用。仅在用户明确要求时采集，进度按任务编号查询。", DESKTOP_SCHEMA),
             (COLLECT_TOOL, "店铺报表采集与进度", "list 查询店铺、报表和近期任务；start 提交采集；progress 查进度；retry 补跑。", COLLECTION_SCHEMA),
             (CATALOG_TOOL, "店铺分析数据目录", "只读查询当前组织店铺和可用归档，不含登录凭据及原始报表。",
              {"type": "object", "properties": {}, "additionalProperties": False}),
@@ -249,9 +265,9 @@ def seed_operations_analyst(db: Session):
                 continue  # Never bind a user-defined endpoint under a reserved name.
             if tool is None:
                 tool = Tool(tenant_id=tenant, name=name, display_name=label, description=description,
-                    bucket="经营分析（内置采集）" if name == COLLECT_TOOL else "经营分析（内置只读）", tool_type="builtin", method="POST", url="",
+                    bucket="经营分析（内置采集）" if name in (COLLECT_TOOL, DESKTOP_TOOL) else "经营分析（内置只读）", tool_type="builtin", method="POST", url="",
                     config_json={"builtin_role": SOURCE}, input_schema=schema,
-                    allowed_skills_json=[COLLECT_SKILL] if name == COLLECT_TOOL else analysis_skills)
+                    allowed_skills_json=[COLLECT_SKILL] if name in (COLLECT_TOOL, DESKTOP_TOOL) else analysis_skills)
                 db.add(tool)
                 db.flush()
             # A later turn may see a new archive or a different task state.
@@ -260,6 +276,12 @@ def seed_operations_analyst(db: Session):
             if name == ANALYZE_TOOL and tool.allowed_skills_json == analysis_skills:
                 tool.allowed_skills_json = [*analysis_skills, COLLECT_SKILL]
             db.add(tool)
+            # An administrator disabling a desktop grant must survive restart.
+            if name in (COLLECT_TOOL, DESKTOP_TOOL) and db.exec(select(AgentResourceBinding).where(
+                AgentResourceBinding.tenant_id == tenant, AgentResourceBinding.agent_id == agent.id,
+                AgentResourceBinding.resource_type == "tool", AgentResourceBinding.resource_id == tool.id,
+            )).first():
+                continue
             ensure_private_resource_binding(db, tenant, agent.id, "tool", tool.id)
         if not db.exec(select(AgentUsage).where(AgentUsage.tenant_id == tenant, AgentUsage.user_id == admin.id,
                                               AgentUsage.agent_id == agent.id)).first():

@@ -1,17 +1,21 @@
 """Small, process-scoped AX adapter for the native macOS Qianniu collector.
 
-No screenshots, global keyboard input, shell interpolation, or clipboard access.
+Revalidate the target before input. Only dates use the temporary pasteboard.
 macOS frameworks are lazy-loaded so other platforms can import/test the adapter.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import subprocess
 import time
 from pathlib import Path
+from threading import Event
 
+from app import computer_use
+from app.macos_desktop import WindowGestures
 from app.shop_sync.quick_accountant import QuickAccountantError
 
 
@@ -203,6 +207,8 @@ class AXNode:
         return matches[0] if matches else None
 
     def press(self):
+        computer_use.guard()
+        self.driver.assert_frontmost()
         if not self.get("AXEnabled", True):
             raise QuickAccountantError("千牛页面控件不可用，请完成当前弹窗后补跑")
         if self.driver.ax.AXUIElementPerformAction(self.ref, "AXPress") != 0:
@@ -228,8 +234,9 @@ class AXNode:
                 time.sleep(0.05)
 
 
-class MacAX:
-    APP_NAMES = ("Aliworkbench.app", "千牛.app")
+class MacDesktop(WindowGestures):
+    APP_NAMES = ()
+    BUNDLE_IDS = frozenset()
 
     def __init__(self):
         self.ax, self.kit, self.quartz = load_frameworks()
@@ -242,15 +249,16 @@ class MacAX:
         self.application = None
 
     @classmethod
-    def is_qianniu(cls, application):
+    def accepts_application(cls, application):
         url = application.bundleURL()
         return bool(
             url
+            and str(application.bundleIdentifier()) in cls.BUNDLE_IDS
             and Path(str(url.path())).name.casefold() in {name.casefold() for name in cls.APP_NAMES}
         )
 
     def applications(self):
-        return [app for app in self.workspace.runningApplications() if self.is_qianniu(app)]
+        return [app for app in self.workspace.runningApplications() if self.accepts_application(app)]
 
     def launch(self):
         paths = [
@@ -282,18 +290,65 @@ class MacAX:
         return [AXNode(self, ref) for ref in self.app_node(application).get("AXWindows", [])]
 
     def activate(self, application, window):
+        session = computer_use.current()
+        if not self.accepts_application(application) or (session and str(application.bundleIdentifier()) not in session.app_names):
+            raise QuickAccountantError("当前任务未授权操作此应用")
         self.application = application
+        self.target_window = window.ref
         if window.get("AXMinimized", False):
             window.set("AXMinimized", False)
         if application.isHidden():
             application.unhide()
-        application.activateWithOptions_(self.kit.NSApplicationActivateIgnoringOtherApps)
-        self.ax.AXUIElementPerformAction(window.ref, "AXRaise")
+        # AppKit activation belongs on the desktop main loop. Expire queued
+        # callbacks if the CLI worker has no main loop or the task was stopped.
+        from Foundation import NSOperationQueue, NSThread
+
+        done = Event()
+
+        def request():
+            try:
+                if done.is_set() or (session and session.state != "running"):
+                    return
+                host = self.kit.NSApp()
+                if host and host.isActive() and hasattr(host, "yieldActivationToApplication_"):
+                    host.yieldActivationToApplication_(application)
+                application.activateWithOptions_(0)
+            except Exception as exc:
+                logging.getLogger("staffdeck.shop_sync.macos_accessibility").warning("AppKit activation failed: %s", type(exc).__name__)
+            finally:
+                done.set()
+
+        if NSThread.isMainThread():
+            request()
+        else:
+            NSOperationQueue.mainQueue().addOperationWithBlock_(request)
+            if not done.wait(0.8):
+                done.set()
+        computer_use.guard()
+        root = self.app_node(application)
+        front = self.ax.AXUIElementSetAttributeValue(root.ref, "AXFrontmost", True)
+        raised = self.ax.AXUIElementPerformAction(window.ref, "AXRaise")
+        logging.getLogger("staffdeck.shop_sync.macos_accessibility").info("Qianniu activation AXFrontmost=%s AXRaise=%s", front, raised)
 
     def assert_frontmost(self):
-        # Read the target's live AX state. The worker does not run AppKit's main event loop.
-        if not self.application or not self.app_node(self.application).get("AXFrontmost", False):
+        computer_use.guard()
+        if not self.application:
+            raise QuickAccountantError("未选择千牛工作台")
+        root = self.app_node(self.application)
+        system = AXNode(self, self.ax.AXUIElementCreateSystemWide())
+        focused = system.get("AXFocusedApplication")
+        # A live conflicting PID always wins over a stale app-level flag.
+        if focused is not None:
+            ok = self.ax.AXUIElementGetPid(focused, None) == (0, self.application.processIdentifier())
+        else:
+            ok = root.get("AXFrontmost", False)
+        if not ok:
             raise QuickAccountantError("千牛失去焦点，已暂停页面输入，请补跑")
+        active = root.get("AXFocusedWindow")
+        target = getattr(self, "target_window", None)
+        if active is not None and target is not None and active != target:
+            if active not in AXNode(self, target).get("AXSheets", []):
+                raise QuickAccountantError("当前窗口与任务店铺窗口不一致，请切回目标工作台")
 
     def rectangle(self, node):
         values = []
@@ -353,6 +408,11 @@ class MacAX:
         if not hover:
             kinds.extend((q.kCGEventLeftMouseDown, q.kCGEventLeftMouseUp))
         for kind in kinds:
+            # Always pair a posted down with an up, even if cancellation
+            # arrives or the window changes between the two events.
+            if kind == q.kCGEventLeftMouseUp:
+                q.CGEventPost(q.kCGHIDEventTap, release)
+                continue
             self.assert_frontmost()
             target = self.hit(point)
             if target is None:
@@ -366,6 +426,12 @@ class MacAX:
                 raise QuickAccountantError("无法创建千牛输入事件，请检查辅助功能权限")
             q.CGEventSetFlags(event, 0)
             q.CGEventSetIntegerValueField(event, q.kCGMouseEventClickState, 1)
+            if kind == q.kCGEventLeftMouseDown:
+                release = q.CGEventCreateMouseEvent(None, q.kCGEventLeftMouseUp, point, q.kCGMouseButtonLeft)
+                if release is None:
+                    raise QuickAccountantError("无法创建鼠标释放事件")
+                q.CGEventSetFlags(release, 0)
+                q.CGEventSetIntegerValueField(release, q.kCGMouseEventClickState, 1)
             q.CGEventPost(q.kCGHIDEventTap, event)
 
     def key(self, code, *, command=False, shift=False, system_dialog=False):
@@ -387,6 +453,7 @@ class MacAX:
         self.assert_frontmost()
         # Export passwords are ASCII; dates, paths and search text use UTF-16 lengths.
         for offset in range(0, len(text), 16):
+            self.assert_frontmost()
             chunk = text[offset : offset + 16]
             for down in (True, False):
                 event = self.quartz.CGEventCreateKeyboardEvent(None, 0, down)
@@ -425,6 +492,11 @@ class MacAX:
                 pasteboard.clearContents()
                 if saved:
                     pasteboard.writeObjects_(saved)
+
+
+class MacAX(MacDesktop):
+    APP_NAMES = ("Aliworkbench.app", "千牛.app")
+    BUNDLE_IDS = frozenset({"VJGTV94XY8.com.taobao.sellerplatform"})
 
 
 def shop_in_window(title, shop):

@@ -718,3 +718,27 @@ def unbind_shop(connection_id: str, user: AdminUser, db: ShopDatabase):
     shop.account_name = None
     db.add(shop)
     db.commit()
+
+
+@router.get("/runs/{run_id}/desktop")
+def desktop_status(run_id: str, user: AdminUser, db: ShopDatabase):
+    from app.computer_use import lookup
+
+    _get_run(db, user.tenant_id, run_id, ShopPlatform.TMALL)
+    session = lookup(user.tenant_id, run_id)
+    return session.snapshot() if session else None
+
+
+@router.post("/runs/{run_id}/desktop/{action}")
+def desktop_control(run_id: str, action: Literal["pause", "manual", "resume", "stop"],
+                    user: AdminUser, db: ShopDatabase):
+    from app.computer_use import lookup
+
+    run = _get_run(db, user.tenant_id, run_id, ShopPlatform.TMALL)
+    session = lookup(user.tenant_id, run_id)
+    if not session or run.status not in ACTIVE_RUN:
+        raise HTTPException(409, "当前没有可控制的任务")
+    try:
+        return session.control(action)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None

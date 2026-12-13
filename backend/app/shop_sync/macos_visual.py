@@ -11,6 +11,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from unicodedata import normalize
 
+from app import computer_use
 from app.shop_sync.quick_accountant import QuickAccountantError
 
 
@@ -46,6 +47,10 @@ UI_PHRASES = (
     "快计师",
     "交易管理",
     "订单管理",
+    "订单查询",
+    "订单列表",
+    "交易订单",
+    "订单明细",
     "主订单",
     "子订单",
     "付款时间",
@@ -579,6 +584,7 @@ class VisualWindow:
             raise QuickAccountantError("无法读取千牛窗口画面，请检查 ZHERON 屏幕录制权限")
 
     def capture(self):
+        computer_use.step(None)
         number, bounds = self.window_info()
         with TemporaryDirectory(prefix="staffdeck-vision-") as directory:
             path = Path(directory) / "window.png"
@@ -606,7 +612,10 @@ class VisualWindow:
             words.extend(ledger_timestamps(path, Frame(words, bounds), period))
         if self.window_info() != (number, bounds):
             raise QuickAccountantError("千牛窗口位置已变化，已停止本次点击，请补跑")
-        return Frame(words, bounds)
+        frame = Frame(words, bounds)
+        if session := computer_use.current():
+            session.observe(frame, UI_PHRASES)
+        return frame
 
     def close_tab(self, tab):
         from AppKit import NSBitmapImageRep, NSColorSpace
@@ -638,6 +647,7 @@ class VisualWindow:
         self.driver.pointer((tx + point[0], ty + point[1]), expected=tab.ref)
 
     def capture_apps(self):
+        computer_use.step(None)
         number, bounds = self.window_info()
         q = self.driver.quartz
         above_main = q.CGWindowListCopyWindowInfo(
@@ -684,9 +694,13 @@ class VisualWindow:
                 words = recognize(path, region=region)
         if self.window_info() != (number, bounds):
             raise QuickAccountantError("千牛窗口位置已变化，已停止本次点击，请补跑")
-        return Frame(words, bounds)
+        frame = Frame(words, bounds)
+        if session := computer_use.current():
+            session.observe(frame, UI_PHRASES)
+        return frame
 
     def click_word(self, word, frame, *, capture=None, resolve=None):
+        computer_use.step(None)
         capture = capture or self.capture
         if resolve is None:
             label = word.text
@@ -720,14 +734,16 @@ class VisualWindow:
 
     def click(self, label, seconds=10, *, resolve=None):
         resolver = resolve or (lambda frame: frame.find(label))
-        deadline = time.monotonic() + seconds
+        session = computer_use.current()
+        deadline = time.monotonic() + seconds - (session.paused_seconds if session else 0)
         while True:
+            computer_use.step(None)
             frame = self.capture()
             if word := resolver(frame):
                 self.click_word(word, frame, resolve=resolver)
                 time.sleep(0.4)
                 return
-            if time.monotonic() >= deadline:
+            if time.monotonic() - (session.paused_seconds if session else 0) >= deadline:
                 raise QuickAccountantError(f"可视化采集未识别到「{label}」，未继续操作")
             time.sleep(0.5)
 

@@ -693,6 +693,39 @@ def test_restarted_worker_keeps_committed_report(service):
     assert calls == [ReportKind.ORDERS, ReportKind.REFUNDS, ReportKind.REFUNDS]
 
 
+@pytest.mark.parametrize("workbench_open", [False, True])
+def test_close_only_idle_collector_after_committed_batch(service, workbench_open):
+    client, engine, root = service
+    events = []
+
+    def browser(command):
+        if command["operation"] == "login":
+            return {"identity": "test-shop"}
+        events.append(command["kind"])
+        content = ORDERS if command["kind"] == ReportKind.ORDERS else REFUNDS
+        target = Path(command["destination"]) / "report.csv"
+        target.write_bytes(content.encode())
+        return {"identity": "test-shop", "filename": target.name, "workbenchOpen": workbench_open}
+
+    def close(profile):
+        run = request(client, "GET", "runs").json()[0]
+        events.append((profile, run["status"], len(run["reports"])))
+        raise OSError("cleanup failed")
+
+    browser.close_profile = close
+    worker = ShopWorker(root, browser, {})
+    request(client, "POST", "connection/login", json={"shop_name": "Fixture"})
+    cycle(worker, engine)
+    profile = root / "profiles" / request(client, "GET", "connection").json()["profile_id"]
+    assert request(client, "POST", "runs", json=DATE_WINDOW).status_code == 202
+    cycle(worker, engine)
+    expected = [ReportKind.ORDERS, ReportKind.REFUNDS]
+    if not workbench_open:
+        expected.append((profile, RunState.SUCCEEDED, 2))
+    assert events == expected
+    assert request(client, "GET", "runs").json()[0]["status"] == RunState.SUCCEEDED
+
+
 @pytest.mark.parametrize("refund_download_fails", [False, True])
 def test_order_security_prompt_still_attempts_refunds(service, refund_download_fails):
     client, engine, root = service
@@ -711,6 +744,8 @@ def test_order_security_prompt_still_attempts_refunds(service, refund_download_f
         report.write_bytes((ORDERS if command["kind"] == ReportKind.ORDERS else REFUNDS).encode())
         return {"identity": "test-shop", "filename": report.name}
 
+    closed = []
+    browser.close_profile = closed.append
     worker = ShopWorker(root, browser, {})
     login = {"shop_name": "Fixture"}
     assert request(client, "POST", "connection/login", json=login).status_code == 202
@@ -718,6 +753,7 @@ def test_order_security_prompt_still_attempts_refunds(service, refund_download_f
     run = request(client, "POST", "runs", json=DATE_WINDOW).json()
     cycle(worker, engine)
     paused = request(client, "GET", "runs").json()[0]
+    assert not closed
     assert paused["status"] == RunState.WAITING_LOGIN
     assert [report["kind"] for report in paused["reports"]] == (
         [] if refund_download_fails else [ReportKind.REFUNDS]
@@ -733,6 +769,7 @@ def test_order_security_prompt_still_attempts_refunds(service, refund_download_f
     cycle(worker, engine)
     completed = request(client, "GET", "runs").json()[0]
     assert completed["id"] == run["id"]
+    assert closed == [root / "profiles" / request(client, "GET", "connection").json()["profile_id"]]
     assert completed["status"] == RunState.SUCCEEDED
     expected = [ReportKind.ORDERS, ReportKind.REFUNDS, ReportKind.ORDERS]
     if refund_download_fails:
@@ -760,12 +797,15 @@ def test_order_failure_imports_refunds_and_retry_only_imports_orders(service, or
         report.write_bytes(content.encode())
         return {"identity": "test-shop", "filename": report.name}
 
+    closed = []
+    browser.close_profile = closed.append
     worker = ShopWorker(root, browser, {})
     assert request(client, "POST", "connection/login", json={"shop_name": "Fixture"}).status_code == 202
     cycle(worker, engine)
     run = request(client, "POST", "runs", json=DATE_WINDOW).json()
     cycle(worker, engine)
     partial = request(client, "GET", "runs").json()[0]
+    assert not closed
     assert partial["status"] == RunState.FAILED
     assert [report["kind"] for report in partial["reports"]] == [ReportKind.REFUNDS]
     assert request(client, "GET", "connection").json()["login_state"] == LoginState.CONNECTED
@@ -774,6 +814,7 @@ def test_order_failure_imports_refunds_and_retry_only_imports_orders(service, or
     cycle(worker, engine)
     completed = request(client, "GET", "runs").json()[0]
     assert completed["id"] == run["id"]
+    assert closed == [root / "profiles" / request(client, "GET", "connection").json()["profile_id"]]
     assert completed["status"] == RunState.SUCCEEDED
     assert calls == [ReportKind.ORDERS, ReportKind.REFUNDS, ReportKind.ORDERS]
 
@@ -1040,6 +1081,7 @@ def test_macos_douyin_reports_from_saved_session(service, native_browser):
         assert run["reports"] == [{"kind": kind, "row_count": 0, "extension": suffix}]
         downloaded = request(client, "GET", f"runs/{run_id}/reports/{kind}", params=params)
         assert downloaded.status_code == 200 and downloaded.content == expected
+        assert str(profile) not in browser.processes
     assert confirmations.read_text().splitlines() == ["confirmed"]
 
 
@@ -1061,6 +1103,8 @@ def test_macos_quick_accountant_uses_native_client_and_archives_workbook(service
         return {"identity": "bound-shop"}
     def native(command, waiting, password):
         native_calls.append(command)
+        status = request(client, "GET", f"runs/{command['runId']}/desktop").json()
+        assert status["state"] == "running" and "Fixture123" not in str(status)
         assert command["shopName"] == "Fixture Shop" and password == "Fixture123"
         assert not any("password" in key.lower() for key in command)
         if wrong_shop:
@@ -1101,6 +1145,24 @@ def test_macos_quick_accountant_uses_native_client_and_archives_workbook(service
     assert rejected["status"] == RunState.FAILED
     assert rejected["reports"] == [] and "与已绑定店铺不一致" in rejected["error"]
     assert len(native_calls) == 2
+
+    from app import computer_use
+    wrong_shop = False
+    def interrupt(command, waiting, password):
+        if after_archive:
+            command["archive_download"](native(command, waiting, password))
+        computer_use.current().control("stop")
+        computer_use.guard()
+
+    worker.quick_accountant = interrupt
+    for after_archive in (False, True):
+        queued_id = request(client, "POST", "runs", json=payload).json()["id"]
+        cycle(worker, engine)
+        stopped = next(r for r in request(client, "GET", "runs").json() if r["id"] == queued_id)
+        assert bool(stopped["reports"]) == after_archive
+        assert stopped["status"] == (RunState.SUCCEEDED if after_archive else RunState.FAILED)
+        if not after_archive:
+            assert "已停止" in stopped["error"]
 
 
 def test_macos_packaged_worker_starts_the_embedded_collectors(tmp_path, monkeypatch):
@@ -1420,7 +1482,8 @@ def test_native_marketing_downloads_archive_original_files(service, native_brows
         "shopMarker": "#shop",
         "identityAttribute": "data-id",
     }), encoding="utf-8")
-    worker = ShopWorker(root, native_browser(project / "test-fixture.cjs", config), {})
+    browser = native_browser(project / "test-fixture.cjs", config)
+    worker = ShopWorker(root, browser, {})
     assert request(client, "POST", "connection/login", json={"shop_name": "Fixture Shop"}).status_code == 202
     cycle(worker, engine)
     for kind in (ReportKind.PRODUCTS, ReportKind.CONTENT, ReportKind.SITEWIDE_COST_RATIO):
@@ -1431,6 +1494,14 @@ def test_native_marketing_downloads_archive_original_files(service, native_brows
         assert result["status"] == RunState.SUCCEEDED, result["error"]
         assert [report["kind"] for report in result["reports"]] == [kind]
         assert request(client, "GET", f"runs/{run['id']}/reports/{kind}").content.decode() == "日期,花费\n2026-12-04,42.50\n"
+        browser.reap_idle()
+        assert len(browser.idle_deadlines) == 1
+    profile, = browser.idle_deadlines
+    process, _ = browser.processes[profile]
+    browser.idle_deadlines[profile] = 0
+    browser.reap_idle()
+    assert process.poll() == 0
+    assert not browser.processes and not browser.idle_deadlines
 
 
 @pytest.mark.parametrize("platform", list(ShopPlatform))
@@ -1490,3 +1561,24 @@ def test_delete_run_history(service, platform):
     assert [row["id"] for row in request(client, "GET", "runs", params=scope).json()] == ["active"]
     with Session(engine) as db:
         assert db.get(shop_sync.ShopReport, ("done", ReportKind.ORDERS)) is not None
+
+
+def test_desktop_control_scoped_to_current_tenant(service):
+    from app.computer_use import DesktopSession
+
+    client, engine, _ = service
+    with Session(engine) as db:
+        for tenant in ("tenant", "foreign"):
+            db.add(ShopRun(id=tenant, tenant_id=tenant, connection_id="store", created_by="operator",
+                           start_date=date.today(), end_date=date.today(), status=RunState.RUNNING,
+                           report_kind=ReportKind.QUICK_ACCOUNTANT_ORDERS))
+        db.commit()
+    path = "runs/tenant/desktop"
+    with DesktopSession("tenant", "tenant", {"app"}) as session:
+        session.record("测试")
+        assert request(client, "GET", path).json()["events"] == ["测试"]
+        assert request(client, "POST", "runs/foreign/desktop/stop").status_code == 404
+        assert request(client, "POST", path + "/pause").json()["state"] == "pausing"
+        assert request(client, "POST", path + "/resume").status_code == 409
+        assert request(client, "POST", path + "/stop").json()["state"] == "stop"
+    assert request(client, "POST", path + "/resume").status_code == 409

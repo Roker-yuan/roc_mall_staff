@@ -334,7 +334,11 @@ def test_complete_visual_fallback_filters_verifies_generates_and_downloads(tmp_p
     monkeypatch.setattr("app.shop_sync.quick_accountant_visual.time.sleep", lambda _: None)
     task = owner(tmp_path)
     visual = FixtureVisual(task)
-    result = VisualQuickAccountant(task, visual).export("FixtureSaved123", already_opened=True)
+    from app.computer_use import DesktopSession
+    with DesktopSession("tenant", "visual-flow", {"app"}) as session:
+        result = VisualQuickAccountant(task, visual).export("FixtureSaved123", already_opened=True)
+    assert "本机验证导出密码" in session.events
+    assert "FixtureSaved123" not in str(session.snapshot())
     assert result == {"status": "ok", "identity": "bound-shop", "filename": "report.xlsx"}
     assert (
         visual.actions.index("筛选")
@@ -468,7 +472,11 @@ def test_visual_link_uses_existing_download_verification_and_copies_new_workbook
             archive.writestr("xl/workbook.xml", "<workbook/>")
 
     visual.click_word = download
-    result = VisualQuickAccountant(task, visual).export("FixtureSaved123", already_opened=True)
+    from app.computer_use import DesktopSession
+    with DesktopSession("tenant", "visual-flow", {"app"}) as session:
+        result = VisualQuickAccountant(task, visual).export("FixtureSaved123", already_opened=True)
+    assert "本机验证导出密码" in session.events
+    assert "FixtureSaved123" not in str(session.snapshot())
     assert result["status"] == "ok"
     assert (
         task.destination.read_bytes() == (task.downloads / (task.prefix + "001.xlsx")).read_bytes()
@@ -567,3 +575,40 @@ def test_real_apple_vision_reads_a_generated_image(tmp_path):
     assert all(
         frame.find(label) is not None for label in ("主订单", "付款时间", "起始时间", "结束时间")
     ), [(w.text, w.confidence, w.is_line) for w in words]  # Synthetic fixture only.
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_handoff_before_visual_submit_rechecks_payment_filter(tmp_path, monkeypatch, changed):
+    from app.computer_use import DesktopSession, Interrupted
+    from threading import Thread
+
+    monkeypatch.setattr("app.shop_sync.quick_accountant_visual.time.sleep", lambda _: None)
+    task = owner(tmp_path)
+    visual = FixtureVisual(task)
+    original = visual.click
+    with DesktopSession("tenant", "handoff", {"app"}, timeout=2) as session:
+        def handoff():
+            with session.condition:
+                assert session.condition.wait_for(lambda: session.state == "manual", timeout=1)
+                if changed:
+                    visual.values["end"] = "2026-12-11 23:59:59"
+                session.control("resume")
+
+        helper = Thread(target=handoff)
+        def click(label, **kwargs):
+            original(label, **kwargs)
+            if label == "不导出退款":
+                session.control("manual")
+                helper.start()
+
+        visual.click = click
+        export = VisualQuickAccountant(task, visual).export
+        if changed:
+            with pytest.raises(Interrupted, match="付款日期"):
+                export("FixtureSaved123", already_opened=True)
+            assert "开始导出" not in visual.actions
+            assert "saved_password_entered" not in visual.actions
+        else:
+            assert export("FixtureSaved123", already_opened=True)["status"] == "ok"
+            assert visual.actions.count("开始导出") == 1
+        helper.join()

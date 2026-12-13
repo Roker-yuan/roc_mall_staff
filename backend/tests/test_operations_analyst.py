@@ -60,7 +60,7 @@ def test_installs_employee_skills_sops_tools_idempotently_and_preserves_changes(
     assert agent.name == "经营分析师"
     assert agent.metadata_json["builtin_role"] == SOURCE
     assert agent.metadata_json["published_to_gallery"] is False
-    assert len(db.exec(select(AgentResourceBinding)).all()) == 13
+    assert len(db.exec(select(AgentResourceBinding)).all()) == 14
     assert len(db.exec(select(GeneralSkill)).all()) == 3
     assert len(db.exec(select(Skill)).all()) == 4
     assert len(db.exec(select(AgentUsage)).all()) == 1
@@ -72,8 +72,8 @@ def test_installs_employee_skills_sops_tools_idempotently_and_preserves_changes(
     seed_operations_analyst(db)
     db.commit()
     assert db.exec(select(AgentProfile)).one().persona_prompt == "用户自定义岗位要求"
-    assert len(db.exec(select(Tool)).all()) == 3
-    assert len(db.exec(select(AgentResourceBinding)).all()) == 13
+    assert len(db.exec(select(Tool)).all()) == 4
+    assert len(db.exec(select(AgentResourceBinding)).all()) == 14
 
 
 def test_uses_latest_order_status_decimal_amounts_and_never_returns_customers(data):
@@ -309,3 +309,59 @@ def test_upgrades_default_analyst_without_replaying_prior_results(data):
     assert agent.persona_prompt == PERSONA
     assert tool.config_json["idempotency"] is False
     assert COLLECT_SKILL in tool.allowed_skills_json
+
+
+def test_desktop_workflow_is_grant_bound_including_legacy_retry(data):
+    from app.db.operations_analyst_seed import COLLECT_SKILL, COLLECT_TOOL, DESKTOP_TOOL
+    db, _ = data
+    seed_operations_analyst(db)
+    db.commit()
+    executor = ToolExecutor(db)
+    def call(name, **args):
+        return executor.execute("tenant", ToolCall(name=name, arguments=args), COLLECT_SKILL,
+                                "agent_tenant_operations_analyst", actor_id="owner")
+    args = dict(action="start", workflow="qianniu.quick_accountant", shop_id="shop",
+                start_date="2026-01-01", end_date="2026-01-01")
+    assert not call(DESKTOP_TOOL, **args, password="not-allowed").success
+    shop = db.get(ShopConnection, "shop")
+    shop.login_state = "connected"
+    db.add(shop)
+    db.commit()
+    result = call(DESKTOP_TOOL, **args)
+    assert result.success, result.error
+    run = db.get(ShopRun, result.data["run_id"])
+    assert run.report_kind == "quick_accountant_orders"
+    run.status = "failed"
+    tool = db.exec(select(Tool).where(Tool.name == DESKTOP_TOOL)).one()
+    grant = db.exec(select(AgentResourceBinding).where(AgentResourceBinding.resource_id == tool.id)).one()
+    grant.status = "inactive"
+    db.add_all([run, grant])
+    db.commit()
+    seed_operations_analyst(db)
+    db.commit()
+    assert not call(COLLECT_TOOL, action="retry", run_id=run.id).success
+    assert not call(DESKTOP_TOOL, **args).success
+    assert run.status == "failed"
+
+
+def test_existing_desktop_sop_upgrade_is_idempotent_and_preserves_customizations(data):
+    from app.db.models import AgentSkillBranch
+    from app.db.operations_analyst_seed import LEGACY_COLLECTION_SOP, COLLECT_SKILL, DESKTOP_TOOL
+    db, _ = data
+    seed_operations_analyst(db)
+    db.commit()
+    branch = db.exec(select(AgentSkillBranch).where(AgentSkillBranch.skill_id == COLLECT_SKILL)).one()
+    branch.content_json = LEGACY_COLLECTION_SOP
+    db.add(branch)
+    db.commit()
+    seed_operations_analyst(db)
+    db.commit()
+    assert f"call_tool:{DESKTOP_TOOL}" in branch.content_json["nodes"][1]["allowed_actions"]
+    version = branch.head_version
+    branch.content_json = {**LEGACY_COLLECTION_SOP, "name": "自定义"}
+    db.add(branch)
+    db.commit()
+    seed_operations_analyst(db)
+    db.commit()
+    assert branch.head_version == version
+    assert branch.content_json["name"] == "自定义"

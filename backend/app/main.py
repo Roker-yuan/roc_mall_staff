@@ -24,6 +24,7 @@ from app.api import (
     persona,
     scheduled_tasks,
     sessions,
+    subscription,
     shop_sync,
     shop_mcp,
     skills,
@@ -36,6 +37,7 @@ from app.channels import start_channel_services, stop_channel_services
 from app.config import get_settings
 from app.db import engine, init_db
 from app.db.seed import seed_demo_data
+from app.licensing import worker as license_worker
 from app.paths import is_frozen
 from app.scheduled_tasks.worker import start_background_worker, stop_background_worker
 from app.shop_sync.worker import start_packaged_worker, stop_packaged_worker
@@ -64,6 +66,7 @@ def on_startup() -> None:
     init_db()
     with Session(engine) as db:
         seed_demo_data(db)
+    license_worker.start()
     start_background_worker()
     desktop_updates.start_auto_updates()
     start_channel_services()
@@ -79,6 +82,7 @@ def on_shutdown() -> None:
         stop_packaged_worker()
     stop_channel_services()
     desktop_updates.stop_auto_updates()
+    license_worker.stop()
     stop_background_worker()
     shutdown_async_jobs()
 
@@ -92,6 +96,7 @@ app.include_router(chat.router)
 app.include_router(agents.chat_router)
 app.include_router(ui_config.chat_router)
 app.include_router(auth.router)
+app.include_router(subscription.router)
 app.include_router(agents.scope_router)
 app.include_router(agents.enterprise_router)
 app.include_router(general_skills.router)

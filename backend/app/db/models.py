@@ -25,6 +25,19 @@ class Tenant(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utc_now)
 
 
+class CloudBinding(SQLModel, table=True):
+    __tablename__ = "cloud_bindings"
+
+    tenant_id: str = Field(primary_key=True)
+    cloud_tenant_id: str = Field(unique=True)
+    device_id: str
+    device_name: str
+    license_token: str
+    session_encrypted: str
+    activated_at: datetime = Field(default_factory=utc_now)
+    trial_pending: bool = True
+
+
 class User(SQLModel, table=True):
     __tablename__ = "users"
     __table_args__ = (UniqueConstraint("tenant_id", "username", name="uq_user_tenant_username"),)

@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { api } from '@/api/client';
+import { ENTERPRISE_AUTH_STORAGE_KEY } from '@/auth';
+import { I18nProvider } from '@/i18n';
+import SubscriptionSettings from './SubscriptionSettings';
+
+vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+const active = {
+  state: 'active', plan: 'PRO', device_name: '运营电脑', device_id: '88', cloud_tenant_id: '123',
+  limits: { shops: 5, devices: 2 }, offline_until: 1800000000,
+};
+function login(role: string) {
+  localStorage.setItem(ENTERPRISE_AUTH_STORAGE_KEY, JSON.stringify({
+    token: 'local', user: { role, tenant_id: 'local', username: 'user', id: '1' },
+  }));
+}
+beforeEach(() => { vi.resetAllMocks(); login('admin'); });
+afterEach(() => { cleanup(); localStorage.clear(); });
+
+it('普通成员不读取设备管理接口', () => {
+  login('member');
+  render(<I18nProvider><SubscriptionSettings /></I18nProvider>);
+  expect(api.get).not.toHaveBeenCalled();
+});
+
+it('激活后展示套餐和额度，续签失败不清除本机状态', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.get).mockResolvedValueOnce({ state: 'unbound' }).mockResolvedValueOnce({ isEnabled: false });
+  vi.mocked(api.post).mockResolvedValueOnce(active).mockRejectedValueOnce(new Error('暂时无法连接云端'));
+  render(<I18nProvider><SubscriptionSettings /></I18nProvider>);
+  await user.click(await screen.findByText('激活本机'));
+  await user.type(screen.getByLabelText('企业编号'), '123');
+  await user.type(screen.getByLabelText('设备名称'), '运营电脑');
+  await user.type(screen.getByLabelText('管理员账号'), 'admin');
+  await user.type(screen.getByLabelText('密码'), 'test');
+  await user.click(screen.getByText('登录并激活'));
+  expect(await screen.findByText('专业版')).toBeTruthy();
+  expect(screen.getByText('5')).toBeTruthy();
+  await user.click(screen.getByText('续签授权'));
+  expect((await screen.findByRole('alert')).textContent).toContain('暂时无法连接云端');
+  expect(screen.getByText('专业版')).toBeTruthy();
+});
+
+it('确认后才解绑本机', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.get).mockResolvedValueOnce(active).mockResolvedValueOnce([
+    { id: '88', name: '运营电脑', offlineUntil: '2026-12-31T23:00:00Z' },
+  ]);
+  vi.mocked(api.delete).mockResolvedValue({ state: 'unbound' });
+  render(<I18nProvider><SubscriptionSettings /></I18nProvider>);
+  await user.click(await screen.findByText('管理设备'));
+  await user.click(await screen.findByText('解绑'));
+  expect(api.delete).not.toHaveBeenCalled();
+  await user.click(screen.getByText('确认解绑'));
+  expect(api.delete).toHaveBeenCalledWith('/api/enterprise/subscription/devices/88?tenant_id=local');
+  expect(await screen.findByText('激活本机')).toBeTruthy();
+});

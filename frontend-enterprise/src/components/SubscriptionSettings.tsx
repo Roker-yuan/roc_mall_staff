@@ -1,0 +1,150 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Monitor, RefreshCw } from 'lucide-react';
+import { api } from '@/api/client';
+import { getEnterpriseAuthSession } from '@/auth';
+import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
+
+const plans = { FREE: '免费版', PRO: '专业版', TEAM: '团队版', TRIAL: '团队版试用', ENTERPRISE: '企业版' };
+const resources = { shops: '店铺', employees: '数字员工', members: '成员', scheduled_tasks: '定时任务', custom_skills: '自定义技能', devices: '设备' };
+type Subscription = {
+  state: 'disabled' | 'unbound' | 'active' | 'invalid';
+  plan?: keyof typeof plans;
+  cloud_tenant_id?: string;
+  device_name?: string;
+  device_id?: string;
+  limits?: Record<string, number>;
+  offline_until?: number;
+  expires_at?: number;
+  message?: string;
+};
+type Captcha = { isEnabled: boolean; uuid: string; img: string };
+type Device = { id: string; name: string; offlineUntil: string };
+const formatTime = (time: number) => new Date(time * 1000).toLocaleString('zh-CN', { hour12: false });
+
+export default function SubscriptionSettings() {
+  const user = getEnterpriseAuthSession()?.user;
+  const tenant = user?.role === 'admin' ? user.tenant_id : '';
+  const path = (suffix = '') => `/api/enterprise/subscription${suffix}?tenant_id=${encodeURIComponent(tenant)}`;
+  const [info, setInfo] = useState<Subscription>();
+  const [captcha, setCaptcha] = useState<Captcha>();
+  const [devices, setDevices] = useState<Device[]>();
+  const [confirm, setConfirm] = useState('');
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!tenant) return;
+    let active = true;
+    api.get<Subscription>(path()).then(data => { if (active) setInfo(data); })
+      .catch(() => { if (active) setError('无法读取企业订阅，请重新打开设置。'); });
+    return () => { active = false; };
+  }, [tenant]);
+
+  async function run(action: () => Promise<void>) {
+    setError('');
+    setBusy(true);
+    try { await action(); }
+    catch (err) { setError(err instanceof Error ? err.message : '操作失败，请稍后重试'); }
+    finally { setBusy(false); }
+  }
+
+  async function reloadCaptcha() {
+    setCaptcha(undefined);
+    setCaptcha(await api.get<Captcha>(path('/captcha')));
+  }
+
+  function activate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    void run(async () => {
+      try {
+        setInfo(await api.post<Subscription>(path('/activate'), { ...values, uuid: captcha?.uuid || '' }));
+        setDevices(undefined);
+        setOpen(false);
+      } catch (err) {
+        form.querySelectorAll('input[type=password], input[name=captcha]').forEach(input => { (input as HTMLInputElement).value = ''; });
+        await reloadCaptcha();
+        throw err;
+      }
+    });
+  }
+
+  if (!tenant || info?.state === 'disabled' || (!info && !error)) return null;
+  return <section aria-labelledby="subscription-heading" className="mt-6 rounded-xl border border-[#e6ebee] bg-white px-5 py-5 sm:px-7">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="subscription-heading" className="font-semibold text-[#1c3039]">企业订阅
+        {info?.plan && <span className="ml-3 text-sm text-teal-700">{plans[info.plan]}</span>}
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        {info?.device_id && <>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(async () => {
+            setInfo(await api.post<Subscription>(path('/renew')));
+          })}><RefreshCw className="size-3.5" />续签授权</Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => {
+            setConfirm('');
+            setDevices(devices ? undefined : await api.get<Device[]>(path('/devices')));
+          })}>{devices ? '收起设备' : '管理设备'}</Button>
+        </>}
+        {info && <Button size="sm" variant={info.device_id ? 'ghost' : 'default'} disabled={busy} onClick={() => {
+          setOpen(true);
+          void run(reloadCaptcha);
+        }}>{info.device_id ? '重新登录' : '激活本机'}</Button>}
+      </div>
+    </div>
+    {info?.state === 'unbound' && <p className="mt-2 text-sm text-[#687985]">用企业管理员账号激活本机。符合试用条件的企业首次成功完成采集或定时任务后，可试用团队版 14 天。</p>}
+    {info?.message && <p className="mt-3 text-sm text-amber-800">{info.message}</p>}
+    {info?.device_id && <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-[#526775]">
+      <Monitor className="size-4" />{info.device_name}<span>企业编号 {info.cloud_tenant_id}</span>
+    </p>}
+    {info?.limits && <dl className="my-4 grid grid-cols-2 gap-y-3 border-y border-[#edf1f3] py-4 text-sm sm:grid-cols-3 xl:grid-cols-6">
+      {Object.entries(resources).map(([key, label]) => <div key={key}>
+        <dt className="text-xs text-[#687985]">{label}上限</dt>
+        <dd className="mt-1 font-medium tabular-nums text-[#1c3039]">{info.limits?.[key] ?? 0}</dd>
+      </div>)}
+    </dl>}
+    {info?.offline_until && <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#526775]">
+      {!!info.expires_at && <span>订阅到期 {formatTime(info.expires_at)}</span>}
+      <span>本机可离线使用至 {formatTime(info.offline_until)}</span>
+    </div>}
+    {devices && <ul className="mt-4 divide-y border-t">
+      {devices.map(device => <li key={device.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+        <div>{device.name}{device.id === info?.device_id && '（本机）'}
+          <p className="text-xs text-[#687985]">离线截止 {new Date(device.offlineUntil).toLocaleString('zh-CN')}</p>
+        </div>
+        {confirm === device.id ? <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm('')}>取消</Button>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run(async () => {
+            const next = await api.delete<Subscription>(path('/devices/' + device.id));
+            setInfo(next);
+            setDevices(next.device_id ? devices.filter(d => d.id !== device.id) : undefined);
+            setConfirm('');
+          })}>确认解绑</Button>
+        </div> : <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(device.id)}>解绑</Button>}
+      </li>)}
+    </ul>}
+    {busy && !open && <p role="status" className="mt-3 text-xs">正在连接云端…</p>}
+    {error && !open && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+    <Dialog open={open} onOpenChange={value => { if (!busy) { setOpen(value); setError(''); } }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>登录企业并激活本机</DialogTitle>
+          <DialogDescription>请使用云端企业管理员账号。管理员密码不会保存在本机。</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={activate} className="grid gap-4 text-sm">
+          <label>企业编号<Input name="cloud_tenant_id" required readOnly={!!info?.cloud_tenant_id} defaultValue={info?.cloud_tenant_id} inputMode="numeric" pattern="[1-9][0-9]{0,18}" /></label>
+          <label>设备名称<Input name="device_name" required defaultValue={info?.device_name} maxLength={80} placeholder="例如，运营部工作电脑" /></label>
+          <label>管理员账号<Input name="username" required autoComplete="username" /></label>
+          <label>密码<Input name="password" type="password" required autoComplete="current-password" /></label>
+          {captcha?.isEnabled && <div className="flex items-end gap-3">
+            <label>验证码<Input required name="captcha" autoComplete="off" /></label>
+            <button type="button" aria-label="更换验证码" disabled={busy} onClick={() => void run(reloadCaptcha)}><img src={captcha.img} alt="图形验证码" /></button>
+          </div>}
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {!captcha && !busy && <Button type="button" variant="outline" onClick={() => void run(reloadCaptcha)}>重新获取验证码</Button>}
+          <Button type="submit" disabled={busy || !captcha}>{busy ? '正在连接云端…' : '登录并激活'}</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </section>;
+}

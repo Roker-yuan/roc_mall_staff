@@ -87,18 +87,24 @@ def activate(db: Session, tenant_id: str, credentials) -> None:
         db.commit()
 
 
+def authenticated(db: Session, tenant_id: str) -> tuple[CloudClient, CloudBinding]:
+    """Rotate the admin session while holding binding_lock."""
+    row = db.get(CloudBinding, tenant_id, populate_existing=True)
+    if not row:
+        raise CloudError("请先激活本机")
+    client = CloudClient(row.cloud_tenant_id)
+    client.refresh(row.session_encrypted)
+    row.session_encrypted = client.encrypted_session()
+    # Save the replacement cookie even when a subsequent request fails.
+    db.commit()
+    db.refresh(row)
+    return client, row
+
+
 def manage(db: Session, tenant_id: str, action: str, device_id: str = "", *,
            requested: dict[str, int] | None = None):
     with binding_lock:
-        row = db.get(CloudBinding, tenant_id, populate_existing=True)
-        if not row:
-            raise CloudError("请先激活本机")
-        client = CloudClient(row.cloud_tenant_id)
-        client.refresh(row.session_encrypted)
-        row.session_encrypted = client.encrypted_session()
-        # Save the replacement cookie even when a subsequent request fails.
-        db.commit()
-        db.refresh(row)
+        client, row = authenticated(db, tenant_id)
         if action == "devices":
             return client.request("GET", "/zheron/device")
         if action == "unbind":

@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field, SecretStr
@@ -90,3 +90,51 @@ def unbind(tenant_id: str, device_id: Annotated[str, Path(pattern=r"^[1-9][0-9]{
     with cloud_errors():
         service.manage(db, tenant_id, "unbind", device_id)
         return service.status(db, tenant_id)
+
+
+OrderNo = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+
+
+class OrderRequest(BaseModel):
+    plan_code: Literal["PRO", "TEAM", "ENTERPRISE"] = Field(alias="planCode")
+    channel: Literal["alipay", "wxpay"]
+    days: int = Field(ge=1, le=3660, strict=True)
+    amount_fen: int = Field(alias="amountFen", ge=1, le=2147483647, strict=True)
+    request_id: str = Field(alias="requestId", pattern=r"^[a-f0-9]{32}$")
+
+
+class InvoiceRequest(BaseModel):
+    invoice_title: str = Field(alias="invoiceTitle", min_length=1, max_length=120)
+    tax_no: str = Field(alias="taxNo", pattern=r"^[A-Z0-9]{8,32}$")
+
+
+@router.get("/billing")
+def billing(tenant_id: str, db: Database):
+    with cloud_errors(), service.binding_lock:
+        client, _ = service.authenticated(db, tenant_id)
+        return {
+            "offers": client.request("GET", "/zheron/order/offers"),
+            "orders": client.request("GET", "/zheron/order"),
+        }
+
+
+@router.post("/orders")
+def create_order(tenant_id: str, body: OrderRequest, db: Database):
+    with cloud_errors(), service.binding_lock:
+        client, _ = service.authenticated(db, tenant_id)
+        return client.request("POST", "/zheron/order", body.model_dump(by_alias=True))
+
+
+@router.post("/orders/{order_no}/checkout")
+def checkout(tenant_id: str, order_no: OrderNo, db: Database):
+    with cloud_errors(), service.binding_lock:
+        client, _ = service.authenticated(db, tenant_id)
+        return client.request("POST", f"/zheron/order/{order_no}/checkout")
+
+
+@router.post("/orders/{order_no}/invoice")
+def apply_invoice(tenant_id: str, order_no: OrderNo, body: InvoiceRequest, db: Database):
+    with cloud_errors(), service.binding_lock:
+        client, _ = service.authenticated(db, tenant_id)
+        client.request("POST", f"/zheron/order/{order_no}/invoice", body.model_dump(by_alias=True))
+        return {"requested": True}

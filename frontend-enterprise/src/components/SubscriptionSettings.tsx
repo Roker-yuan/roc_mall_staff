@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Monitor, RefreshCw } from 'lucide-react';
+import SubscriptionBilling from './SubscriptionBilling';
 import { api } from '@/api/client';
 import { getEnterpriseAuthSession } from '@/auth';
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
@@ -32,6 +33,7 @@ export default function SubscriptionSettings() {
   const [devices, setDevices] = useState<Device[]>();
   const [confirm, setConfirm] = useState('');
   const [open, setOpen] = useState(false);
+  const [billing, setBilling] = useState(false);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -99,6 +101,7 @@ export default function SubscriptionSettings() {
           {editing ? '取消调整' : '调整本机额度'}
         </Button>}
         {info?.device_id && <>
+          <Button size="sm" disabled={busy} onClick={() => setBilling(true)}>购买与订单</Button>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(async () => {
             setInfo(await api.post<Subscription>(path('/renew')));
           })}><RefreshCw className="size-3.5" />续签授权</Button>
@@ -161,6 +164,8 @@ export default function SubscriptionSettings() {
     </ul>}
     {busy && !open && <p role="status" className="mt-3 text-xs">正在连接云端…</p>}
     {error && !open && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+    {billing && <SubscriptionBilling tenant={tenant} plan={info?.plan} onClose={() => setBilling(false)}
+      onPaid={async () => { setInfo(await api.post<Subscription>(path('/renew'))); }} />}
     <Dialog open={open} onOpenChange={value => { if (!busy) { setOpen(value); setError(''); } }}>
       <DialogContent>
         <DialogHeader><DialogTitle>登录企业并激活本机</DialogTitle>

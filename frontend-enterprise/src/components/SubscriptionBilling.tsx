@@ -13,12 +13,12 @@ type Order = Offer & {
   invoiceTitle?: string; invoiceNo?: string;
 };
 type Checkout = { order: Order; url: string | null };
-type Billing = { offers: Offer[]; orders: Order[] };
+type Billing = { offers: Offer[]; orders: Order[]; updated?: boolean; syncError?: string };
 type Props = {
   tenant: string;
   plan?: string;
   onClose: () => void;
-  onPaid: () => Promise<void>;
+  onPaid: (updated: boolean) => Promise<void>;
 };
 
 function money(fen: number) {
@@ -48,6 +48,13 @@ export default function SubscriptionBilling({ tenant, plan, onClose, onPaid }: P
   async function refresh() {
     const result = await api.get<Billing>(path('billing'));
     setData(result);
+    if (result.syncError) {
+      setTicket(undefined);
+      setError('付款已确认，请勿重复支付。授权更新失败，' + result.syncError);
+    } else if (result.updated) {
+      await onPaid(true);
+      setNotice('付款已确认，本机授权已更新。');
+    }
     return result;
   }
 
@@ -56,8 +63,9 @@ export default function SubscriptionBilling({ tenant, plan, onClose, onPaid }: P
   async function display(result: Checkout) {
     if (result.order.status === 'PAID') {
       setTicket(undefined);
-      await refresh();
-      await onPaid();
+      const result = await refresh();
+      if (result.updated || result.syncError) return;
+      await onPaid(false);
       setNotice('付款已确认，本机授权已更新。');
       return;
     }
@@ -74,21 +82,30 @@ export default function SubscriptionBilling({ tenant, plan, onClose, onPaid }: P
     submission.current.key = '';
   }
 
-  async function checkPayment() {
+  async function checkPayment(automatic = false) {
     if (!ticket) return;
     const result = await refresh();
+    if (result.syncError) return;
     const order = result.orders.find(item => item.orderNo === ticket.order.orderNo);
     if (order?.status === 'PAID') {
-      await onPaid();
       setTicket(undefined);
+      if (!result.updated) await onPaid(false);
       setNotice('付款已确认，本机授权已更新。');
     } else if (order?.status === 'EXPIRED') {
       setTicket(undefined);
       setNotice('支付链接已过期。若已扣款，请联系管理员核对订单。');
-    } else {
+    } else if (!automatic) {
       setNotice('暂未收到付款确认。若已扣款，请稍后刷新，避免重复支付。');
     }
   }
+
+  useEffect(() => {
+    if (!ticket || busy) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') void run(() => checkPayment(true));
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [ticket, busy]);
 
   function applyInvoice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,7 +128,7 @@ export default function SubscriptionBilling({ tenant, plan, onClose, onPaid }: P
       <DialogHeader>
         <DialogTitle>{invoice ? '申请企业发票' : ticket ? channels[ticket.order.channel] : '购买与订单'}</DialogTitle>
         <DialogDescription>{invoice ? '请核对抬头和税号，提交后如需修改请联系管理员。' :
-          ticket ? '请使用对应的手机应用扫码，在收银台核对商户和金额。' : '付费套餐未到期时，续费天数会加在现有有效期之后。'}</DialogDescription>
+          ticket ? '请扫码核对商户和金额。付款后会自动更新授权，关闭窗口也会继续核对。' : '付费套餐未到期时，续费天数会加在现有有效期之后。'}</DialogDescription>
       </DialogHeader>
       {invoice ? <form className="grid gap-4 text-sm" onSubmit={applyInvoice}>
         <p>{labels[invoice.planCode]} · {money(invoice.amountFen)}</p>
@@ -125,7 +142,7 @@ export default function SubscriptionBilling({ tenant, plan, onClose, onPaid }: P
         <p className="break-all text-xs text-[#526775]">订单号 {ticket.order.orderNo}</p>
         <div className="mt-2 flex gap-2">
           <Button variant="outline" disabled={busy} onClick={() => void run(async () => { setTicket(undefined); await refresh(); })}>返回订单</Button>
-          <Button disabled={busy} onClick={() => void run(checkPayment)}>已付款，更新授权</Button>
+          <Button disabled={busy} onClick={() => void run(() => checkPayment())}>已付款，更新授权</Button>
         </div>
       </div> : data && <div className="grid gap-4 text-sm">
         {data.offers.length ? <>

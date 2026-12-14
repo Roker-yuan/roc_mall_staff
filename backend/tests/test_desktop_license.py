@@ -304,3 +304,73 @@ def test_subscription_routes_reject_other_workspaces_and_members(monkeypatch):
         assert client.get(prefix + "?tenant_id=local").json() == {"state": "unbound"}
         bad = {"shops": -1, "members": 0, "employees": 1, "scheduled_tasks": 0, "custom_skills": 0}
         assert client.put(prefix + "/allocation?tenant_id=local", json=bad).status_code == 422
+
+
+def test_payment_watches_resume_after_restart_and_require_signed_renewal(binding_db, signing_key, monkeypatch):
+    import time
+
+    from sqlmodel import Session
+
+    from app.db.models import CloudBinding
+    from app.licensing import service
+    from app.licensing.client import CloudClient, fingerprint
+    from app.licensing.worker import pending_action
+
+    first = {"orderNo": "1" * 32, "status": "PENDING"}
+    second = {"orderNo": "2" * 32, "status": "PENDING"}
+    row = binding_db.get(CloudBinding, "local")
+    for order in (first, second, first):
+        service.track_checkout(binding_db, row, {"order": order})
+    assert len(service.pending_orders(binding_db, row)) == 2
+    binding_db.close()
+
+    with Session(binding_db.get_bind()) as db:
+        row = db.get(CloudBinding, "local")
+        assert pending_action(db, row) == "orders"
+        monkeypatch.setattr(CloudClient, "refresh", lambda *_: None)
+        monkeypatch.setattr(CloudClient, "encrypted_session", lambda *_: "rotated")
+        response = {"license": "malformed"}
+
+        def request(self, method, path, body=None):
+            if method == "GET":
+                assert path == "/zheron/order"
+                return [first, second, {"orderNo": "3" * 32, "status": "PAID"}]
+            assert path == "/zheron/device/456/renew"
+            return response
+
+        monkeypatch.setattr(CloudClient, "request", request)
+        assert service.manage(db, "local", "orders") is False
+        assert service.status(db, "local")["plan"] == "FREE"
+        first["status"] = "PAID"
+        second["status"] = "EXPIRED"
+        with pytest.raises(InvalidLicense):
+            service.manage(db, "local", "orders")
+        db.rollback()
+        assert len(service.pending_orders(db, row)) == 2
+        assert service.status(db, "local")["plan"] == "FREE"
+        now = int(time.time())
+        response["license"] = _token(signing_key, fingerprint=fingerprint(), iat=now, exp=now + 300,
+                                     subscriptionExpiresAt=now + 300)
+        assert service.manage(db, "local", "orders") is True
+        assert service.status(db, "local")["plan"] == "PRO"
+        assert service.pending_orders(db, row) == []
+        assert pending_action(db, row) is None
+
+
+def test_unbinding_clears_only_current_enterprise_pending_orders(binding_db, monkeypatch):
+    from sqlmodel import select
+
+    from app.db.models import CloudBinding, PendingSubscriptionOrder
+    from app.licensing import service
+    from app.licensing.client import CloudClient
+
+    db = binding_db
+    row = db.get(CloudBinding, "local")
+    service.track_checkout(db, row, {"order": {"orderNo": "a" * 32, "status": "PENDING"}})
+    db.add(PendingSubscriptionOrder(tenant_id="other", cloud_tenant_id="234", order_no="b" * 32))
+    db.commit()
+    monkeypatch.setattr(CloudClient, "refresh", lambda *_: None)
+    monkeypatch.setattr(CloudClient, "encrypted_session", lambda *_: "rotated")
+    monkeypatch.setattr(CloudClient, "request", lambda *_: None)
+    service.manage(db, "local", "unbind", "456")
+    assert db.exec(select(PendingSubscriptionOrder.tenant_id)).all() == ["other"]

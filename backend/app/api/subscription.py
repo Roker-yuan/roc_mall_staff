@@ -111,25 +111,38 @@ class InvoiceRequest(BaseModel):
 @router.get("/billing")
 def billing(tenant_id: str, db: Database):
     with cloud_errors(), service.binding_lock:
-        client, _ = service.authenticated(db, tenant_id)
+        client, row = service.authenticated(db, tenant_id)
+        orders = client.request("GET", "/zheron/order")
+        try:
+            updated = service.sync_orders(db, client, row, orders)
+            sync_error = None
+        except (CloudError, InvalidLicense) as exc:
+            # Keep paid orders visible even when device renewal needs intervention.
+            db.rollback()
+            updated = False
+            sync_error = str(exc)
         return {
             "offers": client.request("GET", "/zheron/order/offers"),
-            "orders": client.request("GET", "/zheron/order"),
+            "orders": orders,
+            "updated": updated,
+            "syncError": sync_error,
         }
 
 
 @router.post("/orders")
 def create_order(tenant_id: str, body: OrderRequest, db: Database):
     with cloud_errors(), service.binding_lock:
-        client, _ = service.authenticated(db, tenant_id)
-        return client.request("POST", "/zheron/order", body.model_dump(by_alias=True))
+        client, row = service.authenticated(db, tenant_id)
+        result = client.request("POST", "/zheron/order", body.model_dump(by_alias=True))
+        return service.track_checkout(db, row, result)
 
 
 @router.post("/orders/{order_no}/checkout")
 def checkout(tenant_id: str, order_no: OrderNo, db: Database):
     with cloud_errors(), service.binding_lock:
-        client, _ = service.authenticated(db, tenant_id)
-        return client.request("POST", f"/zheron/order/{order_no}/checkout")
+        client, row = service.authenticated(db, tenant_id)
+        result = client.request("POST", f"/zheron/order/{order_no}/checkout")
+        return service.track_checkout(db, row, result)
 
 
 @router.post("/orders/{order_no}/invoice")

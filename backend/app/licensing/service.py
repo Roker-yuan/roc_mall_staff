@@ -1,12 +1,14 @@
 """Local tenant bindings and signed, offline-readable entitlements."""
 
+import re
 import time
+from datetime import timedelta
 from threading import RLock
 
 from sqlmodel import Session, select
 
 from app.config import get_settings
-from app.db.models import CloudBinding
+from app.db.models import CloudBinding, PendingSubscriptionOrder, utc_now
 from app.licensing.client import CloudClient, CloudError, fingerprint
 from app.licensing.license import InvalidLicense, verify_license
 from app.licensing.quota import claims_for, usage
@@ -101,15 +103,61 @@ def authenticated(db: Session, tenant_id: str) -> tuple[CloudClient, CloudBindin
     return client, row
 
 
+def pending_orders(db: Session, row: CloudBinding) -> list[PendingSubscriptionOrder]:
+    return list(db.exec(select(PendingSubscriptionOrder).where(
+        PendingSubscriptionOrder.tenant_id == row.tenant_id,
+        PendingSubscriptionOrder.cloud_tenant_id == row.cloud_tenant_id,
+    )).all())
+
+
+def track_checkout(db: Session, row: CloudBinding, result: dict) -> dict:
+    """Persist before showing the QR code. The signed link itself stays in memory."""
+    order = result.get("order") if isinstance(result, dict) else None
+    if not isinstance(order, dict) or not re.fullmatch("[a-f0-9]{32}", str(order.get("orderNo", ""))):
+        raise CloudError("云端返回的订单号无效")
+    key = (row.tenant_id, row.cloud_tenant_id, order["orderNo"])
+    if not db.get(PendingSubscriptionOrder, key):
+        db.add(PendingSubscriptionOrder(tenant_id=key[0], cloud_tenant_id=key[1], order_no=key[2]))
+        db.commit()
+    return result
+
+
+def sync_orders(db: Session, client: CloudClient, row: CloudBinding, orders: list[dict]) -> bool:
+    """Consume paid order markers only in the same commit as the verified license."""
+    if not isinstance(orders, list) or any(not isinstance(item, dict) for item in orders):
+        raise CloudError("云端订单查询失败")
+    states = {item.get("orderNo"): item.get("status") for item in orders}
+    finished = []
+    paid = False
+    for watch in pending_orders(db, row):
+        state = states.get(watch.order_no)
+        if state == "PAID":
+            paid = True
+        elif state != "EXPIRED" and watch.created_at > utc_now() - timedelta(hours=1):
+            continue
+        finished.append(watch)
+    if paid:
+        issue(db, client, row)
+    for watch in finished:
+        db.delete(watch)
+    if finished:
+        db.commit()
+    return paid
+
+
 def manage(db: Session, tenant_id: str, action: str, device_id: str = "", *,
            requested: dict[str, int] | None = None):
     with binding_lock:
         client, row = authenticated(db, tenant_id)
+        if action == "orders":
+            return sync_orders(db, client, row, client.request("GET", "/zheron/order"))
         if action == "devices":
             return client.request("GET", "/zheron/device")
         if action == "unbind":
             client.request("DELETE", "/zheron/device/" + device_id)
             if row.device_id == device_id:
+                for watch in pending_orders(db, row):
+                    db.delete(watch)
                 db.delete(row)
         else:
             if action == "trial":

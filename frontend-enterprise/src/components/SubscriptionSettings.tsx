@@ -47,6 +47,22 @@ export default function SubscriptionSettings() {
     return () => { active = false; };
   }, [tenant]);
 
+  useEffect(() => {
+    if (!tenant || !info?.device_id || busy || editing || open || billing) return;
+    let active = true;
+    const sync = () => {
+      if (document.visibilityState === 'hidden') return;
+      api.get<Subscription>(path()).then(next => { if (active) setInfo(next); }).catch(() => {});
+    };
+    const timer = window.setInterval(sync, 60000);
+    window.addEventListener('focus', sync);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', sync);
+    };
+  }, [tenant, info?.device_id, busy, editing, open, billing]);
+
   async function run(action: () => Promise<void>) {
     setError('');
     setNotice('');
@@ -165,7 +181,9 @@ export default function SubscriptionSettings() {
     {busy && !open && <p role="status" className="mt-3 text-xs">正在连接云端…</p>}
     {error && !open && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
     {billing && <SubscriptionBilling tenant={tenant} plan={info?.plan} onClose={() => setBilling(false)}
-      onPaid={async () => { setInfo(await api.post<Subscription>(path('/renew'))); }} />}
+      onPaid={async updated => {
+        setInfo(updated ? await api.get<Subscription>(path()) : await api.post<Subscription>(path('/renew')));
+      }} />}
     <Dialog open={open} onOpenChange={value => { if (!busy) { setOpen(value); setError(''); } }}>
       <DialogContent>
         <DialogHeader><DialogTitle>登录企业并激活本机</DialogTitle>

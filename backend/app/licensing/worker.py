@@ -11,7 +11,8 @@ from app.db import engine
 from app.db.models import CloudBinding, ScheduledTaskRun
 from app.licensing.client import CloudError
 from app.licensing.license import InvalidLicense
-from app.licensing.service import claims_for, manage
+from app.licensing.quota import claims_for
+from app.licensing.service import manage, pending_orders
 from app.shop_sync.models import RunState, ShopRun
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ def pending_action(db: Session, row: CloudBinding) -> str | None:
                 return "trial"
     try:
         if not claims_for(row).refresh_due(int(time.time())):
-            return None
+            return "orders" if pending_orders(db, row) else None
     except InvalidLicense:
         pass
     return "renew"
@@ -55,7 +56,7 @@ def _run() -> None:
                         try:
                             manage(db, tenant, action)
                         except (CloudError, InvalidLicense):
-                            retry_at[tenant] = time.monotonic() + 900
+                            retry_at[tenant] = time.monotonic() + (60 if action == "orders" else 900)
                             logger.warning("授权更新失败，稍后自动重试")
         except Exception as exc:
             logger.warning("授权后台检查失败 (%s)", type(exc).__name__)

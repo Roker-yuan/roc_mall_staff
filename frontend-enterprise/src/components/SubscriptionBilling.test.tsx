@@ -53,3 +53,20 @@ it('下单响应超时后沿用请求标识，切换渠道时重新生成', asyn
   expect(ids[0]).toEqual(ids[1]);
   expect(ids[2]).not.toEqual(ids[1]);
 });
+
+it('重新打开订单时同步已付款的凭证，无需再次点击续签', async () => {
+  vi.mocked(api.get).mockResolvedValueOnce({ offers: [offer], orders: [{ ...order, status: 'PAID' }], updated: true });
+  const { onPaid } = setup();
+  expect(await screen.findByText('付款已确认，本机授权已更新。')).toBeTruthy();
+  expect(onPaid).toHaveBeenCalledWith(true);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it('设备续签失败仍显示已付款订单，避免重复付款', async () => {
+  vi.mocked(api.get).mockResolvedValueOnce({ offers: [offer], orders: [{ ...order, status: 'PAID' }], syncError: '设备已解绑' });
+  const { onPaid } = setup();
+  expect((await screen.findByRole('alert')).textContent).toContain('请勿重复支付');
+  expect(screen.getByText('已付款')).toBeTruthy();
+  expect(screen.queryByText('继续支付')).toBeNull();
+  expect(onPaid).not.toHaveBeenCalled();
+});

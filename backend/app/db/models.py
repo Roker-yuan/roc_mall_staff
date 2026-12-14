@@ -38,6 +38,17 @@ class CloudBinding(SQLModel, table=True):
     trial_pending: bool = True
 
 
+class PendingSubscriptionOrder(SQLModel, table=True):
+    """Only retain the identifiers needed to resume payment checks after restart."""
+
+    __tablename__ = "pending_subscription_orders"
+
+    tenant_id: str = Field(primary_key=True)
+    cloud_tenant_id: str = Field(primary_key=True)
+    order_no: str = Field(primary_key=True)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
 class User(SQLModel, table=True):
     __tablename__ = "users"
     __table_args__ = (UniqueConstraint("tenant_id", "username", name="uq_user_tenant_username"),)

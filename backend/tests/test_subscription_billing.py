@@ -1,12 +1,15 @@
 from unittest.mock import Mock
 
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.subscription import router
 from app.db import get_session
-from app.db.models import User
+from app.db.models import CloudBinding, User
 from app.licensing import service
 from app.security.auth import get_current_user
 
@@ -27,9 +30,18 @@ def billing(monkeypatch):
     app.include_router(router)
     admin = User(id="admin", tenant_id="local", role="admin", username="admin", password_hash="unused")
     app.dependency_overrides[get_current_user] = lambda: admin
-    app.dependency_overrides[get_session] = lambda: None
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(engine)
+
+    def session():
+        with Session(engine) as db:
+            yield db
+
+    app.dependency_overrides[get_session] = session
     cloud = Mock()
-    monkeypatch.setattr(service, "authenticated", lambda *_: (cloud, None))
+    binding = CloudBinding(tenant_id="local", cloud_tenant_id="123", device_id="456", device_name="Mac",
+                           license_token="unused", session_encrypted="unused")
+    monkeypatch.setattr(service, "authenticated", lambda *_: (cloud, binding))
     with TestClient(app) as client:
         yield client, admin, cloud
 
@@ -38,7 +50,7 @@ def billing(monkeypatch):
 def test_create_order_uses_local_binding_and_only_forwards_quoted_fields(billing, channel):
     client, _, cloud = billing
     body = {**ORDER, "channel": channel}
-    cloud.request.return_value = {"url": "https://example.invalid/", "order": {"status": "PENDING"}}
+    cloud.request.return_value = {"url": "https://example.invalid/", "order": {"status": "PENDING", "orderNo": "b" * 32}}
     response = client.post(PREFIX + "/orders?tenant_id=local", json={
         **body, "tenantId": "other", "status": "PAID", "notifyUrl": "https://other.invalid/",
     })

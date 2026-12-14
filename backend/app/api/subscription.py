@@ -61,6 +61,24 @@ def renew(tenant_id: str, db: Database):
         return service.status(db, tenant_id)
 
 
+Quantity = Annotated[int, Field(strict=True, ge=0, le=100000)]
+
+
+class Allocation(BaseModel):
+    shops: Quantity
+    members: Quantity
+    employees: Quantity
+    scheduled_tasks: Quantity
+    custom_skills: Quantity
+
+
+@router.put("/allocation")
+def allocate(tenant_id: str, body: Allocation, db: Database):
+    with cloud_errors():
+        service.manage(db, tenant_id, "renew", requested=body.model_dump())
+        return service.status(db, tenant_id)
+
+
 @router.get("/devices")
 def devices(tenant_id: str, db: Database):
     with cloud_errors():

@@ -8,17 +8,11 @@ from sqlmodel import Session, select
 from app.config import get_settings
 from app.db.models import CloudBinding
 from app.licensing.client import CloudClient, CloudError, fingerprint
-from app.licensing.license import InvalidLicense, LicenseClaims, verify_license
+from app.licensing.license import InvalidLicense, verify_license
+from app.licensing.quota import claims_for, usage
 
 # A refresh cookie rotates on use. Serialize changes across API and worker threads.
 binding_lock = RLock()
-
-
-def claims_for(row: CloudBinding) -> LicenseClaims:
-    return verify_license(
-        row.license_token, public_key=get_settings().zheron_license_public_key,
-        tenant_id=row.cloud_tenant_id, device_id=row.device_id, fingerprint=fingerprint(),
-    )
 
 
 def status(db: Session, tenant_id: str) -> dict:
@@ -37,15 +31,27 @@ def status(db: Session, tenant_id: str) -> dict:
         **result, "state": "active", "plan": claims.plan_code,
         "offline_until": claims.exp, "expires_at": claims.subscription_expires_at,
         "refresh_due": claims.refresh_due(int(time.time())),
+        "usage": usage(db, tenant_id),
         **claims.entitlements.model_dump(),
     }
 
 
-def issue(client: CloudClient, row: CloudBinding, *, activate: bool = False) -> None:
+def issue(db: Session, client: CloudClient, row: CloudBinding, *, activate: bool = False,
+          requested: dict[str, int] | None = None) -> None:
+    if requested is None:
+        counts = usage(db, row.tenant_id)
+        try:
+            previous = claims_for(row).entitlements.allocated if row.license_token else {}
+        except InvalidLicense:
+            previous = {}
+        requested = {
+            key: previous[key] if key in previous and not activate else max(count, previous.get(key, 1))
+            for key, count in counts.items()
+        }
     path = "activate" if activate else f"{row.device_id}/renew"
     identity = fingerprint()
     result = client.request("POST", "/zheron/device/" + path, {
-        "name": row.device_name, "fingerprint": identity,
+        "name": row.device_name, "fingerprint": identity, "usage": requested,
     })
     if not isinstance(result, dict) or not isinstance(result.get("license"), str):
         raise CloudError("云端未返回授权凭证")
@@ -75,12 +81,14 @@ def activate(db: Session, tenant_id: str, credentials) -> None:
         row = existing or CloudBinding(tenant_id=tenant_id, cloud_tenant_id=target)
         row.device_name = credentials.device_name
         row.session_encrypted = client.encrypted_session()
-        issue(client, row, activate=True)
+        with db.no_autoflush:
+            issue(db, client, row, activate=True)
         db.add(row)
         db.commit()
 
 
-def manage(db: Session, tenant_id: str, action: str, device_id: str = ""):
+def manage(db: Session, tenant_id: str, action: str, device_id: str = "", *,
+           requested: dict[str, int] | None = None):
     with binding_lock:
         row = db.get(CloudBinding, tenant_id, populate_existing=True)
         if not row:
@@ -103,5 +111,7 @@ def manage(db: Session, tenant_id: str, action: str, device_id: str = ""):
                 if current["trialAvailable"]:
                     client.request("POST", "/zheron/subscription/trial")
                 row.trial_pending = False
-            issue(client, row)
+                if current["trialAvailable"]:
+                    requested = {key: max(count, 1) for key, count in usage(db, tenant_id).items()}
+            issue(db, client, row, requested=requested)
         db.commit()

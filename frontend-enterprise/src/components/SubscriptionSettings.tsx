@@ -13,6 +13,8 @@ type Subscription = {
   device_name?: string;
   device_id?: string;
   limits?: Record<string, number>;
+  allocated?: Record<string, number>;
+  usage?: Record<string, number>;
   offline_until?: number;
   expires_at?: number;
   message?: string;
@@ -30,6 +32,8 @@ export default function SubscriptionSettings() {
   const [devices, setDevices] = useState<Device[]>();
   const [confirm, setConfirm] = useState('');
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -43,6 +47,7 @@ export default function SubscriptionSettings() {
 
   async function run(action: () => Promise<void>) {
     setError('');
+    setNotice('');
     setBusy(true);
     try { await action(); }
     catch (err) { setError(err instanceof Error ? err.message : '操作失败，请稍后重试'); }
@@ -52,6 +57,18 @@ export default function SubscriptionSettings() {
   async function reloadCaptcha() {
     setCaptcha(undefined);
     setCaptcha(await api.get<Captcha>(path('/captcha')));
+  }
+
+  function allocate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const requested = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([key, value]) => [key, Number(value)]));
+    void run(async () => {
+      const next = await api.put<Subscription>(path('/allocation'), requested);
+      setInfo(next);
+      setEditing(false);
+      const partial = Object.keys(requested).some(key => next.allocated?.[key] !== requested[key]);
+      setNotice(partial ? '部分额度已由其他设备占用，已按剩余额度分配。' : '本机额度已更新。');
+    });
   }
 
   function activate(event: FormEvent<HTMLFormElement>) {
@@ -78,6 +95,9 @@ export default function SubscriptionSettings() {
         {info?.plan && <span className="ml-3 text-sm text-teal-700">{plans[info.plan]}</span>}
       </h2>
       <div className="flex flex-wrap gap-2">
+        {info?.allocated && <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(!editing)}>
+          {editing ? '取消调整' : '调整本机额度'}
+        </Button>}
         {info?.device_id && <>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(async () => {
             setInfo(await api.post<Subscription>(path('/renew')));
@@ -102,8 +122,22 @@ export default function SubscriptionSettings() {
       {Object.entries(resources).map(([key, label]) => <div key={key}>
         <dt className="text-xs text-[#687985]">{label}上限</dt>
         <dd className="mt-1 font-medium tabular-nums text-[#1c3039]">{info.limits?.[key] ?? 0}</dd>
+        {key !== 'devices' && info.allocated && <dd className={`mt-1 text-xs tabular-nums ${(info.usage?.[key] ?? 0) > info.allocated[key] ? 'text-amber-800' : 'text-[#526775]'}`}>
+          本机已用 {info.usage?.[key] ?? 0} / {info.allocated[key] ?? 0}
+        </dd>}
       </div>)}
     </dl>}
+    {editing && info?.allocated && <form onSubmit={allocate} className="mb-4 space-y-3">
+      <p className="text-sm text-[#526775]">输入本机需要的额度。其他设备可使用剩余额度。调低额度后，超出的定时任务将暂停，历史记录会保留。</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {Object.entries(resources).filter(([key]) => key !== 'devices').map(([key, label]) =>
+          <label key={key} className="text-sm">{label}
+            <Input name={key} required type="number" min={0} max={info.limits?.[key]} defaultValue={info.allocated?.[key] ?? 0} />
+          </label>)}
+      </div>
+      <Button size="sm" type="submit" disabled={busy}>保存分配</Button>
+    </form>}
+    {notice && <p className="mb-3 text-sm text-teal-800" role="status">{notice}</p>}
     {info?.offline_until && <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#526775]">
       {!!info.expires_at && <span>订阅到期 {formatTime(info.expires_at)}</span>}
       <span>本机可离线使用至 {formatTime(info.offline_until)}</span>
@@ -118,6 +152,7 @@ export default function SubscriptionSettings() {
           <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run(async () => {
             const next = await api.delete<Subscription>(path('/devices/' + device.id));
             setInfo(next);
+            setEditing(false);
             setDevices(next.device_id ? devices.filter(d => d.id !== device.id) : undefined);
             setConfirm('');
           })}>确认解绑</Button>

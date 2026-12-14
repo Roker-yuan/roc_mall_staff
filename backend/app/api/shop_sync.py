@@ -14,6 +14,7 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.db.models import User, utc_now
+from app.licensing import quota
 from app.paths import user_data_dir
 from app.security.permissions import require_tenant_admin
 from app.shop_sync.catalog import PlatformDefinition, platform_catalog
@@ -331,6 +332,7 @@ def request_login(
     if row is None:
         if requires_binding:
             raise HTTPException(404, "店铺不存在")
+        quota.require_slot(db, user.tenant_id, "shops")
         row = ShopConnection(tenant_id=user.tenant_id, platform=platform, shop_name=shop_name, shop_key=key)
     elif row.shop_key != key:
         raise HTTPException(409, "请使用此店铺对应的账号登录")
@@ -470,6 +472,7 @@ def queue_run(
         report_kinds=request.report_kinds,
         created_by=actor_id,
     )
+    quota.require_collection(db, tenant_id, row.profile_id, run.requested_reports())
     db.add(run)
     db.commit()
     db.refresh(run)
@@ -502,6 +505,7 @@ def retry_run(
 
 
 def requeue_run(db: Session, run: ShopRun) -> ShopRun:
+    quota.require_collection(db, run.tenant_id, run.connection_id, run.requested_reports())
     for kind in run.requested_reports():
         _require_collection(run.platform, kind)
     row = _lock_connection(db, run.tenant_id, platform=run.platform, connection_id=run.connection_id)

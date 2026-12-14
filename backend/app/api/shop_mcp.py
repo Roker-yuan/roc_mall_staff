@@ -26,6 +26,7 @@ from app.api.shop_sync import ACTIVE_RUN, AdminUser, RunRequest, ShopDatabase, m
 from app.db.models import User, utc_now
 from app.desktop_release import desktop_build
 from app.general_skills.runtime_env import _bundled_python
+from app.licensing import quota
 from app.shop_sync import mcp_stdio
 from app.shop_sync.catalog import platform_catalog
 from app.shop_sync.models import (
@@ -256,6 +257,7 @@ def connector_setup(request: Request, user: AdminUser, response: Response):
 
 
 def connector_permissions(body: ConnectorCreate, user: User, db: Session):
+    quota.require_feature(db, user.tenant_id, "mcp.external")
     shop_ids = list(dict.fromkeys(body.shop_ids))
     available = db.exec(
         select(ShopConnection.profile_id).where(
@@ -282,6 +284,10 @@ def get_connector(db: Session, user: User, connector_id: str, *, include_revoked
 
 
 def owner_can_connect(db: Session, connector: ShopMcpConnector) -> bool:
+    try:
+        quota.require_feature(db, connector.tenant_id, "mcp.external")
+    except HTTPException:
+        return False
     owner = db.get(User, connector.created_by)
     return bool(owner and owner.role == "admin" and owner.tenant_id == connector.tenant_id)
 

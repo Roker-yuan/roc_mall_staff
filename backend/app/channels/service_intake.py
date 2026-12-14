@@ -48,6 +48,7 @@ from app.db.models import (
     new_id,
     utc_now,
 )
+from app.licensing import quota
 from app.session.session_schema import ChatTurnRequest
 
 logger = logging.getLogger(__name__)
@@ -939,6 +940,9 @@ def process_inbound(
             )
             _send_wechat_typing(binding, inbound.from_user_id, inbound.context_token, 1, db_engine=use_engine)
             try:
+                quota.require_feature(db, binding.tenant_id, "channel." + binding.channel)
+                if current_agent_id:
+                    quota.require_access(db, binding.tenant_id, "employees", current_agent_id)
                 AgentLoop(db).handle_turn(request)
             except Exception as exc:
                 logger.exception("渠道入站处理失败 binding=%s event=%s", binding.id, inbound.event_id)

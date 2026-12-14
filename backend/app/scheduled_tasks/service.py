@@ -27,6 +27,7 @@ from app.db.models import (
     new_id,
     utc_now,
 )
+from app.licensing import quota
 from app.llm import LLMClient, LLMError
 from app.observability.spans import llm_operation
 from app.scheduled_tasks.schema import (
@@ -153,6 +154,8 @@ def create_scheduled_task(
     schedule = normalize_schedule(request.schedule_type, request.schedule, request.timezone)
     now = utc_now()
     end_at = parse_user_datetime(request.end_at, request.timezone) if request.end_at else None
+    if request.status == "active":
+        quota.require_slot(db, request.tenant_id, "scheduled_tasks")
     row = ScheduledTask(
         tenant_id=request.tenant_id,
         agent_id=request.agent_id,
@@ -209,6 +212,8 @@ def update_scheduled_task(
     elif request.rrule is not None:
         row.rrule = request.rrule.strip() or None
     if request.status is not None:
+        if row.status != "active" and request.status == "active":
+            quota.require_slot(db, row.tenant_id, "scheduled_tasks")
         row.status = request.status
     if request.concurrency_policy is not None:
         row.concurrency_policy = request.concurrency_policy
@@ -306,8 +311,19 @@ def due_scheduled_tasks(db: Session, now: datetime | None = None, limit: int = 1
             continue
         row = db.get(ScheduledTask, task_id)
         if row:
+            try:
+                quota.require_access(db, row.tenant_id, "scheduled_tasks", row.id)
+            except HTTPException as exc:
+                if exc.status_code != 403:
+                    raise
+                row.status = "paused"
+                row.lease_owner = None
+                row.lease_until = None
+                row.next_run_at = None
+                db.add(row)
+                continue
             claimed.append(row)
-    if claimed:
+    if candidate_ids:
         db.commit()
         for row in claimed:
             db.refresh(row)
@@ -352,6 +368,8 @@ def _prepare_scheduled_task_run(
     scheduled_for: datetime,
     manual: bool,
 ) -> ScheduledTaskRun:
+    if manual:
+        quota.require_access(db, task.tenant_id, "scheduled_tasks", task.id)
     existing = db.exec(
         select(ScheduledTaskRun).where(
             ScheduledTaskRun.scheduled_task_id == task.id,

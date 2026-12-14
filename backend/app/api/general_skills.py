@@ -48,6 +48,7 @@ from app.general_skills import (
 )
 from app.general_skills.runner import GeneralSkillReader, GeneralSkillRunner
 from app.general_skills.schema import GeneralSkillFile
+from app.licensing import quota
 from app.llm.model_config_resolver import resolve_model_config_for_runtime
 from app.security.auth import get_current_user
 from app.security.permissions import (
@@ -201,9 +202,12 @@ def import_general_skill(
         row.skill_markdown = markdown
         row.skill_files_json = [file.model_dump(mode="json") for file in files]
         row.metadata_json = metadata
+        if row.status == "archived" and request.status != "archived":
+            quota.require_slot(db, row.tenant_id, "custom_skills")
         row.status = request.status
         row.updated_at = now
     else:
+        quota.require_slot(db, request.tenant_id, "custom_skills")
         row = GeneralSkill(
             tenant_id=request.tenant_id,
             slug=slug,
@@ -365,6 +369,7 @@ def _create_imported_general_skill(
     now = utc_now()
     resolved_agent_id = _agent_id_or_none(agent_id)
     agent = ensure_agent_scope_manager(db, tenant_id, resolved_agent_id, current_user)
+    quota.require_slot(db, tenant_id, "custom_skills")
     row = GeneralSkill(
         tenant_id=tenant_id,
         slug=resolved_slug,
@@ -514,6 +519,8 @@ def publish_general_skill(
         db.commit()
         return general_skill_read(row, status_override="published")
     ensure_open_gallery_admin(tenant_id, current_user)
+    if row.status == "archived":
+        quota.require_slot(db, tenant_id, "custom_skills")
     row.status = "published"
     mark_resource_open_gallery(row, row.metadata_json or {})
     row.updated_at = utc_now()
@@ -579,6 +586,8 @@ def publish_general_skill_to_gallery(
     if not _private_skill_owned_by_agent(db, tenant_id, row, agent.id):
         raise HTTPException(status_code=403, detail="Only the skill owner can publish it")
 
+    if row.status == "archived":
+        quota.require_slot(db, tenant_id, "custom_skills")
     row.status = "published"
     mark_resource_open_gallery(row, row.metadata_json or {})
     row.updated_at = utc_now()
@@ -644,6 +653,7 @@ def run_general_skill(
     require_agent_scope_viewer(request.tenant_id, request.agent_id, current_user, db)
     _ensure_general_skill_visible(db, request.tenant_id, skill, request.agent_id)
     model_config = _get_request_model(db, request.tenant_id, request.model_config_id)
+    quota.require_access(db, request.tenant_id, "custom_skills", skill.id)
     skill_snapshot = _general_skill_snapshot(skill)
     return _run_general_skill_operation(
         skill_snapshot,
@@ -666,6 +676,7 @@ def run_general_skill_stream(
     require_agent_scope_viewer(request.tenant_id, request.agent_id, current_user, db)
     _ensure_general_skill_visible(db, request.tenant_id, skill, request.agent_id)
     model_config = _get_request_model(db, request.tenant_id, request.model_config_id)
+    quota.require_access(db, request.tenant_id, "custom_skills", skill.id)
     skill_snapshot = _general_skill_snapshot(skill)
     model_snapshot = model_config
 
@@ -996,7 +1007,7 @@ def _parse_skill_metadata(markdown: str) -> dict[str, object]:
             continue
         key, value = stripped.split(":", 1)
         key = key.strip()
-        if not key:
+        if not key or key in {"builtin_role", "seed_source", "managed_by_seed"}:
             continue
         metadata[key] = _parse_metadata_value(value.strip())
     return metadata

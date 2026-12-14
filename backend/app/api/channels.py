@@ -80,6 +80,7 @@ from app.db.models import (
     User,
     utc_now,
 )
+from app.licensing import quota
 from app.security.auth import get_current_user
 from app.security.permissions import (
     ensure_agent_scope_manager,
@@ -275,6 +276,7 @@ def create_channel_binding(
     if request.channel not in SUPPORTED_CHANNELS:
         raise HTTPException(status_code=400, detail=f"v1 仅支持渠道: {sorted(SUPPORTED_CHANNELS)}")
     ensure_agent_scope_manager(db, request.tenant_id, request.agent_id, current_user)
+    quota.require_feature(db, request.tenant_id, "channel." + request.channel)
     # 同一员工同一渠道允许多个绑定实例,总是新建
     binding = ChannelBinding(
         tenant_id=request.tenant_id,

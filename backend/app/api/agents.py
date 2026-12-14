@@ -60,6 +60,7 @@ from app.db.models import (
     utc_now,
     User,
 )
+from app.licensing import quota
 from app.security.auth import get_current_user
 from app.security.permissions import agent_owned_by_user as _agent_owned_by_user
 from app.security.permissions import is_admin_user as _is_admin_user
@@ -130,6 +131,8 @@ def create_agent(
     ).first()
     if existing:
         raise HTTPException(status_code=409, detail="Agent name already exists")
+    if not request.is_overall:
+        quota.require_slot(db, request.tenant_id, "employees")
     row = AgentProfile(
         tenant_id=request.tenant_id,
         name=name,
@@ -264,6 +267,8 @@ def update_agent(
     if request.persona_prompt is not None:
         row.persona_prompt = request.persona_prompt
     if request.status is not None:
+        if not row.is_overall and row.status != "active" and request.status == "active":
+            quota.require_slot(db, row.tenant_id, "employees")
         row.status = request.status
     if request.metadata is not None:
         row.metadata_json = _metadata_preserving_creator(

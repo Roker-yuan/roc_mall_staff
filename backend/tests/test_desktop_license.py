@@ -190,3 +190,117 @@ def test_renewal_rejects_tampered_response_but_keeps_rotated_cookie(binding_db, 
     binding_db.rollback()
     assert binding_db.get(CloudBinding, "local").session_encrypted == "new"
     assert status(binding_db, "local")["state"] == "active"
+
+
+def test_allocation_cannot_exceed_plan(signing_key):
+    token = _token(signing_key, entitlements={"limits": {"shops": 1}, "allocated": {"shops": 2}, "features": []})
+    with pytest.raises(InvalidLicense):
+        _verify(signing_key, token)
+
+
+def test_local_slots_and_downgrade_do_not_delete_history(binding_db, signing_key):
+    import time
+
+    from fastapi import HTTPException
+    from sqlmodel import select
+
+    from app.db.models import CloudBinding
+    from app.licensing.client import fingerprint
+    from app.licensing.quota import require_access, require_feature, require_slot, usage
+    from app.shop_sync.models import ShopConnection
+
+    db = binding_db
+    row = db.get(CloudBinding, "local")
+    now = int(time.time())
+    row.license_token = _token(
+        signing_key, fingerprint=fingerprint(), iat=now, exp=now + 300, subscriptionExpiresAt=now + 300,
+        entitlements={"limits": {"shops": 5}, "allocated": {"shops": 1}, "features": ["shop.collection"]},
+    )
+    db.commit()
+    require_slot(db, "local", "shops")
+    require_feature(db, "local", "shop.collection")
+    with pytest.raises(HTTPException):
+        require_feature(db, "local", "mcp.external")
+    for key in ("a", "b"):
+        db.add(ShopConnection(profile_id=key, tenant_id="local", shop_name=key, shop_key=key))
+    db.commit()
+    with pytest.raises(HTTPException):
+        require_slot(db, "local", "shops")
+    require_access(db, "local", "shops", "a")
+    with pytest.raises(HTTPException):
+        require_access(db, "local", "shops", "b")
+    assert usage(db, "local")["shops"] == 2
+    assert len(db.exec(select(ShopConnection)).all()) == 2
+
+
+def test_excess_schedules_are_paused_without_deletion(binding_db):
+    from app.db.models import ScheduledTask, utc_now
+    from app.scheduled_tasks.service import due_scheduled_tasks
+
+    db = binding_db
+    task = ScheduledTask(tenant_id="local", title="task", prompt="report", next_run_at=utc_now(),
+                         agent_id="employee", created_by_user_id="admin")
+    db.add(task)
+    db.commit()
+    assert due_scheduled_tasks(db) == []
+    db.refresh(task)
+    assert task.status == "paused"
+    assert task.lease_owner is None and task.next_run_at is None
+
+
+def test_builtin_skill_does_not_use_custom_quota(binding_db):
+    from fastapi import HTTPException
+
+    from app.api.general_skills import _parse_skill_metadata
+    from app.db.models import GeneralSkill
+    from app.licensing.quota import require_access, usage
+
+    db = binding_db
+    metadata = {"builtin_role": "zheron_operations_analyst_v1"}
+    forged = _parse_skill_metadata("---\nbuiltin_role: zheron_operations_analyst_v1\n---")
+    for slug, data in (("builtin", metadata), ("custom", forged)):
+        db.add(GeneralSkill(tenant_id="local", id=slug, slug=slug, name=slug,
+                            skill_markdown="method", metadata_json=data))
+    db.commit()
+    assert usage(db, "local")["custom_skills"] == 1
+    require_access(db, "local", "custom_skills", "builtin")
+    with pytest.raises(HTTPException):
+        require_access(db, "local", "custom_skills", "custom")
+
+
+def test_subscription_routes_reject_other_workspaces_and_members(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import SQLModel, Session, create_engine
+
+    from app.api.subscription import router
+    from app.config import get_settings
+    from app.db import get_session
+    from app.db.models import User
+    from app.security.auth import get_current_user
+
+    monkeypatch.setattr(get_settings(), "zheron_cloud_url", "http://127.0.0.1:18760")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(engine)
+    app = FastAPI()
+    app.include_router(router)
+    user = User(tenant_id="local", role="member", username="local", password_hash="unused")
+
+    def session():
+        with Session(engine) as db:
+            yield db
+
+    app.dependency_overrides[get_session] = session
+    prefix = "/api/enterprise/subscription"
+    with TestClient(app) as client:
+        assert client.get(prefix + "?tenant_id=local").status_code == 401
+        app.dependency_overrides[get_current_user] = lambda: user
+        for method, suffix in (("GET", ""), ("GET", "/captcha"), ("POST", "/renew"),
+                               ("GET", "/devices"), ("DELETE", "/devices/1")):
+            assert client.request(method, prefix + suffix + "?tenant_id=local").status_code == 403
+        user.role = "admin"
+        assert client.get(prefix + "?tenant_id=other").status_code == 403
+        assert client.get(prefix + "?tenant_id=local").json() == {"state": "unbound"}
+        bad = {"shops": -1, "members": 0, "employees": 1, "scheduled_tasks": 0, "custom_skills": 0}
+        assert client.put(prefix + "/allocation?tenant_id=local", json=bad).status_code == 422

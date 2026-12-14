@@ -31,6 +31,7 @@ class Entitlements(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     limits: dict[str, NonNegativeInt]
     features: list[str]
+    allocated: dict[str, NonNegativeInt] = Field(default_factory=dict)
 
     def has_capacity(self, resource: str, used: int) -> bool:
         return 0 <= used < self.limits.get(resource, 0)
@@ -84,6 +85,9 @@ def verify_license(
     except (ValueError, binascii.Error, InvalidSignature, ValidationError) as exc:
         raise InvalidLicense("授权凭证校验失败") from exc
 
+    if any(count > claims.entitlements.limits.get(key, -1)
+           for key, count in claims.entitlements.allocated.items()):
+        raise InvalidLicense("本机分配超出企业额度")
     if claims.tenant_id != tenant_id or claims.fingerprint != fingerprint:
         raise InvalidLicense("凭证与当前企业或安装标识不匹配")
     if device_id is not None and device_id != claims.device_id:

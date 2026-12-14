@@ -7,7 +7,7 @@ import { ENTERPRISE_AUTH_STORAGE_KEY } from '@/auth';
 import { I18nProvider } from '@/i18n';
 import SubscriptionSettings from './SubscriptionSettings';
 
-vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+vi.mock('@/api/client', () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 const active = {
   state: 'active', plan: 'PRO', device_name: '运营电脑', device_id: '88', cloud_tenant_id: '123',
   limits: { shops: 5, devices: 2 }, offline_until: 1800000000,
@@ -57,4 +57,20 @@ it('确认后才解绑本机', async () => {
   await user.click(screen.getByText('确认解绑'));
   expect(api.delete).toHaveBeenCalledWith('/api/enterprise/subscription/devices/88?tenant_id=local');
   expect(await screen.findByText('激活本机')).toBeTruthy();
+});
+
+it('申请额度后显示云端实际分配数量', async () => {
+  const user = userEvent.setup();
+  const allocated = { shops: 1, employees: 1, members: 1, scheduled_tasks: 0, custom_skills: 0 };
+  vi.mocked(api.get).mockResolvedValueOnce({ ...active, usage: allocated, allocated });
+  vi.mocked(api.put).mockResolvedValueOnce({ ...active, usage: allocated, allocated: { ...allocated, shops: 3 } });
+  render(<I18nProvider><SubscriptionSettings /></I18nProvider>);
+  await user.click(await screen.findByText('调整本机额度'));
+  const shops = screen.getByLabelText('店铺');
+  await user.clear(shops);
+  await user.type(shops, '5');
+  await user.click(screen.getByText('保存分配'));
+  expect(api.put).toHaveBeenCalledWith('/api/enterprise/subscription/allocation?tenant_id=local', { ...allocated, shops: 5 });
+  expect(await screen.findByText('本机已用 1 / 3')).toBeTruthy();
+  expect(screen.getByText(/部分额度已由其他设备占用/)).toBeTruthy();
 });

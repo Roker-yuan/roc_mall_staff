@@ -20,7 +20,10 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from fastapi import HTTPException
+
 from app.db import engine, init_db
+from app.licensing import quota
 from app.paths import app_root, resource_dir, user_data_dir
 from app.shop_sync.catalog import platform_catalog
 from app.shop_sync.models import (
@@ -374,6 +377,10 @@ class ShopWorker:
             db.commit()
             existing = self._duplicate_shop(db, binding, name, identity, platform_shop_id)
             if not existing:
+                try:
+                    quota.require_slot(db, binding.tenant_id, "shops")
+                except HTTPException as exc:
+                    raise BrowserError(str(exc.detail)) from exc
                 binding.state = BindingState.SUCCEEDED
                 binding.active = None
                 binding.connection_id = binding.id
@@ -522,6 +529,10 @@ class ShopWorker:
             if row is None or row.tenant_id != run.tenant_id or row.platform != run.platform:
                 raise BrowserError("采集任务找不到对应店铺")
             kinds = run.requested_reports()
+            try:
+                quota.require_collection(db, run.tenant_id, row.profile_id, kinds)
+            except HTTPException as exc:
+                raise BrowserError(str(exc.detail)) from exc
             if (row.login_state != LoginState.CONNECTED or not row.identity) and not native_export_allowed(row, kinds):
                 raise LoginRequired("请重新登录已绑定店铺")
             supported = platform_catalog()[self.platform].report_kinds

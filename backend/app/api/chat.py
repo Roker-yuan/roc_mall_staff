@@ -38,6 +38,7 @@ from app.db.models import (
 )
 from app.feedback import enqueue_feedback_analysis
 from app.knowledge.citations import CITATION_EXCERPT_CHAR_LIMIT, compact_knowledge_citation_labels
+from app.licensing import quota
 from app.llm import LLMClient, LLMError
 from app.observability.spans import (
     bind_span_sink,
@@ -917,6 +918,8 @@ def chat_turn(
     else:
         _ensure_chat_agent_available(db, request.tenant_id, request.agent_id, current_user)
     ensure_tenant(db, request.tenant_id)
+    quota.require_access(db, request.tenant_id, "members", current_user.id)
+    quota.require_access(db, request.tenant_id, "employees", request.agent_id)
     if not request.message.strip() and not request.attachments:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
     if request.session_id:
@@ -956,6 +959,8 @@ def chat_stream(
         request = _bind_request_to_session_agent(db, request, chat_session, current_user)
     else:
         _ensure_chat_agent_available(db, request.tenant_id, request.agent_id, current_user)
+    quota.require_access(db, request.tenant_id, "members", current_user.id)
+    quota.require_access(db, request.tenant_id, "employees", request.agent_id)
     if not request.message.strip() and not request.attachments:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
 

@@ -38,6 +38,7 @@ from app.db.models import (
     User,
     utc_now,
 )
+from app.licensing import quota
 from app.llm.model_config_resolver import resolve_model_config_for_runtime
 from app.knowledge.schema import (
     KnowledgeBucketRead,
@@ -90,6 +91,7 @@ def upload_document(
     db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> KnowledgeIngestJobRead:
+    quota.require_feature(db, request.tenant_id, "knowledge.base")
     ensure_tenant(db, request.tenant_id)
     creator_metadata = user_creator_metadata(current_user, request.metadata or {})
     knowledge_base = _resolve_upload_knowledge_base(
@@ -601,6 +603,7 @@ def search_knowledge(
     current_user: User = Depends(get_current_user),
 ) -> KnowledgeSearchResponse:
     require_agent_scope_viewer(request.tenant_id, request.agent_id, current_user, db)
+    quota.require_feature(db, request.tenant_id, "knowledge.base")
     ensure_tenant(db, request.tenant_id)
     model_config = _get_request_model(db, request.tenant_id, request.model_config_id)
     visible_version_ids = visible_knowledge_base_version_ids(

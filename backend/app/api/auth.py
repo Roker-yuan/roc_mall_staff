@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.db.models import User, UserAvatar, utc_now
+from app.licensing import quota
 from app.security.auth import create_access_token, get_current_user, hash_password, verify_password
 from app.security.permissions import MEMBER_ROLE, is_admin_user
 from app.security.tenant import ensure_tenant
@@ -197,6 +198,7 @@ def create_user(
     ).first()
     if existing:
         raise HTTPException(status_code=409, detail="Account already exists")
+    quota.require_slot(db, request.tenant_id, "members")
     user = User(
         tenant_id=request.tenant_id,
         username=username,

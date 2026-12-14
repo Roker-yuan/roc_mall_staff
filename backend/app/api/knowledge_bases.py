@@ -55,6 +55,7 @@ from app.knowledge.okf import (
     persist_lint_issues,
     upsert_concepts,
 )
+from app.licensing import quota
 from app.security.auth import get_current_user
 from app.security.permissions import (
     ensure_agent_scope_manager,
@@ -152,6 +153,7 @@ def create_knowledge_base(
     current_user: User = Depends(get_current_user),
 ) -> KnowledgeBaseRead:
     ensure_tenant(db, request.tenant_id)
+    quota.require_feature(db, request.tenant_id, "knowledge.base")
     name = request.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Knowledge base name cannot be empty")
@@ -464,6 +466,7 @@ def upsert_okf_concept(
     db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> KnowledgeConceptRead:
+    quota.require_feature(db, request.tenant_id, "knowledge.base")
     version = _writable_knowledge_version(
         db, request.tenant_id, knowledge_base_id, agent_id, current_user
     )

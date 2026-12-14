@@ -43,6 +43,7 @@ from app.db.models import (
     User,
     utc_now,
 )
+from app.licensing import quota
 from app.llm.model_config_resolver import resolve_model_config_for_runtime
 from app.llm import LLMError
 from app.security.auth import ensure_current_user_tenant, get_current_user
@@ -641,6 +642,7 @@ def distill_skill(
     current_user: User = Depends(get_current_user),
 ) -> SkillDistillResponse:
     ensure_current_user_tenant(request.tenant_id, current_user)
+    quota.require_feature(db, request.tenant_id, "skill.distillation")
     ensure_tenant(db, request.tenant_id)
     model_config = _get_request_model(db, request.tenant_id, request.model_config_id)
     request = _with_available_tools(db, request)
@@ -653,9 +655,11 @@ def distill_skill(
 @router.post("/distill/stream")
 def distill_skill_stream(
     request: SkillDistillRequest,
+    db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> StreamingResponse:
     ensure_current_user_tenant(request.tenant_id, current_user)
+    quota.require_feature(db, request.tenant_id, "skill.distillation")
     job_id = _start_distill_stream_job(request, current_user)
     return StreamingResponse(_stream_skill_job(job_id), media_type="text/event-stream")
 
@@ -678,9 +682,11 @@ def rewrite_skill_stream(
 @router.post("/distill/jobs")
 def create_distill_job(
     request: SkillDistillRequest,
+    db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, str]:
     ensure_current_user_tenant(request.tenant_id, current_user)
+    quota.require_feature(db, request.tenant_id, "skill.distillation")
     return {"job_id": _start_distill_stream_job(request, current_user)}
 
 

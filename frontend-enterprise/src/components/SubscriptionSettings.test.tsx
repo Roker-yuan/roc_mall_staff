@@ -74,3 +74,33 @@ it('申请额度后显示云端实际分配数量', async () => {
   expect(await screen.findByText('本机已用 1 / 3')).toBeTruthy();
   expect(screen.getByText(/部分额度已由其他设备占用/)).toBeTruthy();
 });
+
+it('区分订阅即将到期和本机离线授权到期', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const tomorrow = now + 3600 * 12;
+  vi.mocked(api.get).mockResolvedValueOnce({ ...active, plan: 'TRIAL', offline_until: tomorrow, expires_at: tomorrow });
+  const view = render(<I18nProvider><SubscriptionSettings /></I18nProvider>);
+  expect(await screen.findByText(/试用剩余不足 24 小时/)).toBeTruthy();
+  view.unmount();
+  vi.mocked(api.get).mockResolvedValueOnce({ ...active, offline_until: tomorrow, expires_at: now + 30 * 86400 });
+  render(<I18nProvider><SubscriptionSettings /></I18nProvider>);
+  expect(await screen.findByText(/离线授权剩余不足 24 小时/)).toBeTruthy();
+  expect(screen.queryByText(/转为免费版/)).toBeNull();
+});
+
+it('按需查询本地统计，对比前后等长时段', async () => {
+  const user = userEvent.setup();
+  const totals = { collections: 3, reports: 4, report_rows: 3200, tasks: 2, shops: 1, task_failures: 1, collection_failures: 0 };
+  vi.mocked(api.get).mockResolvedValueOnce(active)
+    .mockResolvedValueOnce({ days: 30, current: totals, previous: { ...totals, reports: 2 } })
+    .mockResolvedValueOnce({ days: 7, current: totals, previous: { ...totals, tasks: 9 } });
+  render(<I18nProvider><SubscriptionSettings /></I18nProvider>);
+  const summary = await screen.findByText('本机工作统计');
+  expect(api.get).toHaveBeenCalledTimes(1);
+  await user.click(summary);
+  expect(await screen.findByText('+2')).toBeTruthy();
+  expect(screen.getByText(/1 次定时任务失败/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '近 7 天' }));
+  expect(await screen.findByText('-7')).toBeTruthy();
+  expect(api.get).toHaveBeenLastCalledWith('/api/enterprise/subscription/activity?tenant_id=local&days=7');
+});

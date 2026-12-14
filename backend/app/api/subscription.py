@@ -7,6 +7,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.licensing import service
+from app.licensing.activity import WorkSummary, work_summary
 from app.licensing.client import CloudClient, CloudError
 from app.licensing.license import InvalidLicense
 from app.security.permissions import require_tenant_admin
@@ -39,6 +40,11 @@ def cloud_errors():
 @router.get("")
 def subscription(tenant_id: str, db: Database):
     return service.status(db, tenant_id)
+
+
+@router.get("/activity", response_model=WorkSummary)
+def activity(tenant_id: str, db: Database, days: Literal["7", "30"] = "30"):
+    return work_summary(db, tenant_id, int(days))
 
 
 @router.get("/captcha")

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Monitor, RefreshCw } from 'lucide-react';
+import SubscriptionActivity from './SubscriptionActivity';
 import SubscriptionBilling from './SubscriptionBilling';
 import { api } from '@/api/client';
 import { getEnterpriseAuthSession } from '@/auth';
@@ -23,6 +24,20 @@ type Subscription = {
 type Captcha = { isEnabled: boolean; uuid: string; img: string };
 type Device = { id: string; name: string; offlineUntil: string };
 const formatTime = (time: number) => new Date(time * 1000).toLocaleString('zh-CN', { hour12: false });
+
+function deadlineNotice(info: Subscription) {
+  if (!info.offline_until) return null;
+  const now = Date.now() / 1000;
+  const day = 86400;
+  if (info.offline_until <= now) return '本机授权已到期，请联网续签。';
+  if (info.offline_until - now < day && info.offline_until !== info.expires_at) {
+    return '本机离线授权剩余不足 24 小时，请联网续签。';
+  }
+  if (!info.expires_at || info.expires_at - now > 7 * day) return null;
+  const days = Math.ceil((info.expires_at - now) / day);
+  const remaining = days === 1 ? '不足 24 小时' : '约 ' + days + ' 天';
+  return (info.plan === 'TRIAL' ? '试用' : '订阅') + '剩余' + remaining + '。到期后将转为免费版，超出额度的定时任务会暂停，历史记录仍可查看。';
+}
 
 export default function SubscriptionSettings() {
   const user = getEnterpriseAuthSession()?.user;
@@ -107,6 +122,7 @@ export default function SubscriptionSettings() {
   }
 
   if (!tenant || info?.state === 'disabled' || (!info && !error)) return null;
+  const warning = info && deadlineNotice(info);
   return <section aria-labelledby="subscription-heading" className="mt-6 rounded-xl border border-[#e6ebee] bg-white px-5 py-5 sm:px-7">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 id="subscription-heading" className="font-semibold text-[#1c3039]">企业订阅
@@ -133,6 +149,7 @@ export default function SubscriptionSettings() {
       </div>
     </div>
     {info?.state === 'unbound' && <p className="mt-2 text-sm text-[#687985]">用企业管理员账号激活本机。符合试用条件的企业首次成功完成采集或定时任务后，可试用团队版 14 天。</p>}
+    {warning && <p role="status" className="mt-3 text-sm text-amber-800">{warning}</p>}
     {info?.message && <p className="mt-3 text-sm text-amber-800">{info.message}</p>}
     {info?.device_id && <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-[#526775]">
       <Monitor className="size-4" />{info.device_name}<span>企业编号 {info.cloud_tenant_id}</span>
@@ -161,6 +178,7 @@ export default function SubscriptionSettings() {
       {!!info.expires_at && <span>订阅到期 {formatTime(info.expires_at)}</span>}
       <span>本机可离线使用至 {formatTime(info.offline_until)}</span>
     </div>}
+    {info?.device_id && <SubscriptionActivity tenant={tenant} />}
     {devices && <ul className="mt-4 divide-y border-t">
       {devices.map(device => <li key={device.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
         <div>{device.name}{device.id === info?.device_id && '（本机）'}

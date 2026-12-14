@@ -71,7 +71,11 @@ def test_invalid_checkout_never_reaches_cloud(billing, field, value):
 def test_member_and_cross_workspace_billing_denied(billing):
     client, admin, cloud = billing
     assert client.get(PREFIX + "/billing?tenant_id=other").status_code == 403
+    assert client.get(PREFIX + "/activity?tenant_id=other").status_code == 403
+    assert client.get(PREFIX + "/activity?tenant_id=local&days=90").status_code == 422
+    assert client.get(PREFIX + "/activity?tenant_id=local&days=7").json()["current"]["shops"] == 0
     admin.role = "member"
+    assert client.get(PREFIX + "/activity?tenant_id=local").status_code == 403
     assert client.get(PREFIX + "/billing?tenant_id=local").status_code == 403
     assert client.post(PREFIX + "/orders?tenant_id=local", json=ORDER).status_code == 403
     cloud.request.assert_not_called()

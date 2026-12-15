@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import runpy
 import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -14,6 +15,10 @@ ASSETS = REPO / "packaging" / "assets"
 ICNS = ASSETS / "zheron-mac.icns"
 ICO = ASSETS / "zheron.ico"
 assert DIST.exists(), "先构建前端：npm --prefix frontend-enterprise run build"
+
+# 将公开配置编译进程序，桌面端不需要随包分发 .env。
+cloud_settings = runpy.run_path(str(REPO / "packaging" / "cloud_settings.py"))
+cloud_settings["write_module"](Path(workpath), os.environ)
 
 RAW_VERSION = os.environ.get("VERSION", "0.1.0").strip() or "0.1.0"
 BUNDLE_VERSION = re.match(r"^[vV]?(\d+(?:\.\d+){0,2})", RAW_VERSION)
@@ -49,6 +54,7 @@ hiddenimports = (
     + collect_submodules("app")
     + [
         # 顶层单文件模块：uvicorn 用字符串 "single_port_app:app" 运行时动态 import
+        "_zheron_distribution",
         "single_port_app",
         "feishu_connector_worker",
         "cryptography", "certifi", "python_multipart", "docx", "pypdf", "bs4", "openai",
@@ -80,7 +86,7 @@ if sys.platform == "win32":
 
 a = Analysis(
     [str(BACKEND / "desktop_launcher.py")],
-    pathex=[str(BACKEND)],
+    pathex=[str(BACKEND), str(workpath)],
     binaries=[],
     datas=datas,
     hiddenimports=hiddenimports,

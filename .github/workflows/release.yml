@@ -46,6 +46,12 @@ jobs:
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
+      ZHERON_COMMERCIAL_BUILD: ${{ vars.ZHERON_COMMERCIAL_BUILD }}
+      ZHERON_CLOUD_URL: ${{ vars.ZHERON_CLOUD_URL }}
+      ZHERON_CLOUD_ORIGIN: ${{ vars.ZHERON_CLOUD_ORIGIN }}
+      ZHERON_CLOUD_CLIENT_ID: ${{ vars.ZHERON_CLOUD_CLIENT_ID }}
+      ZHERON_CLOUD_RSA_PUBLIC_KEY: ${{ vars.ZHERON_CLOUD_RSA_PUBLIC_KEY }}
+      ZHERON_LICENSE_PUBLIC_KEY: ${{ vars.ZHERON_LICENSE_PUBLIC_KEY }}
     strategy:
       fail-fast: false
       matrix:

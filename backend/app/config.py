@@ -1,5 +1,7 @@
 import os as _os
+import sys
 from functools import lru_cache
+from importlib import import_module
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -58,4 +60,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    if getattr(sys, "frozen", False):
+        # Init parameters take precedence over environment and user-editable .env files.
+        return Settings(**import_module("_zheron_distribution").CLOUD_SETTINGS)
     return Settings()

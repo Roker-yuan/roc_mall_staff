@@ -119,7 +119,10 @@ function errorText(error: unknown) {
 }
 
 export default function ShopSyncPage({ onLogout }: { onLogout: () => void }) {
-  const [selectedPlatform, setPlatform] = useState<string>();
+  const [selectedPlatform, setPlatform] = useState<string | undefined>(() => {
+    const platform = new URLSearchParams(window.location.search).get('platform');
+    return Object.values(ShopPlatform).find(item => item === platform);
+  });
   const [catalog, setCatalog] = useState<PlatformDefinition[] | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [catalogRevision, retryCatalog] = useState(0);
@@ -201,7 +204,10 @@ function ConnectedShopSync({ active, definition, platformLabel }: {
     : reportKinds.includes(kind));
   const supportsCollection = collectionEnabled && reports.length > 0;
   const [connections, setConnections] = useState<Connection[]>([]);
-  const [selectedStore, setSelectedStore] = useState('');
+  const [selectedStore, setSelectedStore] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('platform') === platform ? params.get('store') || '' : '';
+  });
   const [binding, setBinding] = useState<Binding | null>(null);
   const activeBindingId = useRef<string | null>(null);
   const appliedBindingId = useRef<string | null>(null);

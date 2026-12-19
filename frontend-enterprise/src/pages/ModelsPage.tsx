@@ -314,6 +314,22 @@ export default function ModelsPage({
     }
   }
 
+  const [syncing, setSyncing] = useState(false);
+  const [relay, setRelay] = useState<ModelConfigRead | null>(null);
+
+  async function syncRelay() {
+    setSyncing(true);
+    try {
+      const item = await api.post<ModelConfigRead>(`/api/enterprise/model-configs/relay?tenant_id=${TENANT_ID}`);
+      await load(false);
+      setRelay(item);
+    } catch (error) {
+      notify.error(modelActionError(error, '套餐模型同步失败'));
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   function renderActions(row: ModelConfigRead) {
     const isTesting = testingModelIds.has(row.id);
     return (
@@ -325,7 +341,7 @@ export default function ModelsPage({
           {isTesting ? <LoaderCircle className="size-3.5 animate-spin" /> : <IconMore className="size-3.5" />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={MENU_CONTENT_CLASS}>
-          <DropdownMenuItem className={MENU_ITEM_CLASS} disabled={isTesting} onSelect={() => edit(row)}>
+          <DropdownMenuItem className={MENU_ITEM_CLASS} disabled={isTesting || row.provider === 'zheron_relay'} onSelect={() => edit(row)}>
             <IconEdit />
             编辑
           </DropdownMenuItem>
@@ -432,6 +448,24 @@ export default function ModelsPage({
           <IconRefresh className={cn('size-[14px]', loading && 'animate-spin')} />
           刷新
         </UIButton>
+        <UIButton variant="outline" disabled={syncing} onClick={() => void syncRelay()}
+          className="h-[34px] rounded-[10px] px-[18px] text-[12px]">
+          {syncing ? '同步中…' : '同步套餐模型'}
+        </UIButton>
+        <Dialog open={!!relay} onOpenChange={(open) => { if (!open) setRelay(null); }}>
+          <DialogContent className="max-w-md">
+            <DialogTitle>套餐模型已同步</DialogTitle>
+            <p className="break-all text-sm">{relay?.name}<br />{relay?.base_url}</p>
+            <p className="text-sm text-slate-600">测试会向上述服务商发送测试请求并消耗额度。启用后，使用该模型的对话和资料会发往此地址。已有默认模型会保留。</p>
+            <div className="flex justify-end gap-2">
+              <UIButton variant="outline" onClick={() => setRelay(null)}>稍后测试</UIButton>
+              <UIButton onClick={() => {
+                if (relay) void test(relay).then((ok) => { if (ok) notify.success('套餐模型已启用'); });
+                setRelay(null);
+              }}>测试并启用</UIButton>
+            </div>
+          </DialogContent>
+        </Dialog>
         <UIButton
           data-guide-target="models-create"
           onClick={createBlank}

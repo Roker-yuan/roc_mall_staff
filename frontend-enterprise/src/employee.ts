@@ -6,6 +6,10 @@ import {
   type EnterpriseAuthUser,
 } from './auth';
 
+import avatarEcommerce from './assets/zheron/zheron-avatar-ecommerce.png';
+import avatarSupport from './assets/zheron/zheron-avatar-support.png';
+import avatarAnalytics from './assets/zheron/zheron-avatar-analytics.png';
+import avatarDesign from './assets/zheron/zheron-avatar-design.png';
 import avatarAfterSales from './assets/zheron/zheron-avatar-after-sales.png';
 import avatarCommerce from './assets/zheron/zheron-avatar-commerce.png';
 import avatarDefault from './assets/zheron/zheron-avatar-default.png';
@@ -62,6 +66,10 @@ export const EMPLOYEE_AVATAR_PRESETS: EmployeeAvatarPreset[] = [
   { key: 'commerce-compass', label: '财务员工', text: '财', tone: 'blue' },
   { key: 'ops-grid', label: '人事员工', text: '人', tone: 'ink' },
   { key: 'quality-star', label: '法务员工', text: '法', tone: 'gold' },
+  { key: 'ecommerce', label: '电商运营', text: '运', tone: 'teal' },
+  { key: 'support', label: '客户服务', text: '客', tone: 'blue' },
+  { key: 'analytics', label: '数据分析', text: '析', tone: 'ink' },
+  { key: 'design', label: '视觉设计', text: '设', tone: 'gold' },
 ];
 
 export const DEFAULT_AVATAR_PRESET = 'service-orbit';
@@ -73,6 +81,10 @@ const PRESET_AVATAR_IMAGES: Record<string, string> = {
   'commerce-compass': avatarCommerce,
   'ops-grid': avatarOps,
   'quality-star': avatarQuality,
+  ecommerce: avatarEcommerce,
+  support: avatarSupport,
+  analytics: avatarAnalytics,
+  design: avatarDesign,
   overall: avatarOverall,
 };
 
@@ -301,8 +313,9 @@ export function displayNameWithCreator(name: string, creator?: string): string {
 export function employeeProfile(agent?: AgentProfileRead | null): EmployeeProfile {
   const metadata = agent?.metadata || {};
   const template = EMPLOYEE_TEMPLATES.find((item) => item.key === metadata.role_key);
+  const defaultPreset = metadata.builtin_role === 'zheron_operations_analyst_v1' ? 'analytics' : template?.avatarPreset;
   const preset = EMPLOYEE_AVATAR_PRESETS.find((item) => item.key === metadata.avatar_preset)
-    || (template ? EMPLOYEE_AVATAR_PRESETS.find((item) => item.key === template.avatarPreset) : undefined)
+    || EMPLOYEE_AVATAR_PRESETS.find((item) => item.key === defaultPreset)
     || EMPLOYEE_AVATAR_PRESETS[0];
   const isOverall = Boolean(agent?.is_overall);
   const avatarKind = stringFromMeta(metadata, 'avatar_kind') === 'upload' && stringFromMeta(metadata, 'avatar_image')

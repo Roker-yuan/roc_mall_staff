@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from app.config import get_settings
 from app.db.models import AgentProfile, CloudBinding, GeneralSkill, ScheduledTask, User
 from app.licensing.client import fingerprint
-from app.licensing.license import InvalidLicense, LicenseClaims, verify_license
+from app.licensing.license import InvalidLicense, LicenseClaims, SubscriptionExpired, verify_license
 from app.shop_sync.models import ShopConnection
 
 LABELS = {"members": "成员", "employees": "数字员工", "shops": "店铺",
@@ -17,6 +17,8 @@ LABELS = {"members": "成员", "employees": "数字员工", "shops": "店铺",
 
 
 def claims_for(row: CloudBinding) -> LicenseClaims:
+    if not row.license_token:
+        raise SubscriptionExpired("订阅已到期，请购买套餐或兑换会员后继续使用")
     return verify_license(
         row.license_token, public_key=get_settings().zheron_license_public_key,
         tenant_id=row.cloud_tenant_id, device_id=row.device_id, fingerprint=fingerprint(),
@@ -65,7 +67,7 @@ def current(db: Session, tenant: str) -> LicenseClaims | None:
             raise HTTPException(403, str(exc)) from exc
     settings = get_settings()
     if settings.zheron_cloud_url or settings.zheron_license_public_key:
-        raise HTTPException(403, "请先在通用设置中激活本机")
+        raise HTTPException(403, "请先在会员中心激活本机")
     return None
 
 
@@ -83,7 +85,7 @@ def require_slot(db: Session, tenant: str, key: str) -> None:
     query = resources(tenant)[key].order_by(None)
     used = db.exec(select(func.count()).select_from(query.subquery())).one()
     if used >= capacity:
-        raise HTTPException(403, f"本机{LABELS[key]}额度已满，请在企业订阅中调整分配")
+        raise HTTPException(403, f"本机{LABELS[key]}额度已满，请在会员中心调整本机额度")
 
 
 def require_access(db: Session, tenant: str, key: str, resource_id: str) -> None:

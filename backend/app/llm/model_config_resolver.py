@@ -46,7 +46,7 @@ def resolve_model_config_for_runtime(
             raise HTTPException(status_code=409, detail="MODEL_CONFIG_VERIFICATION_REQUIRED")
     elif row.trust_status != "verified" or row.verified_fingerprint != _fingerprint(row):
         raise HTTPException(status_code=409, detail="MODEL_CONFIG_VERIFICATION_REQUIRED")
-    return _snapshot(row, protocol, purpose="runtime")
+    return _snapshot(db, row, protocol, purpose="runtime")
 
 
 def resolve_model_config_for_verification(
@@ -59,7 +59,7 @@ def resolve_model_config_for_verification(
     ):
         raise HTTPException(status_code=409, detail="MODEL_VERIFICATION_STALE")
     protocol = _protocol(row)
-    return _snapshot(row, protocol, purpose="verification")
+    return _snapshot(db, row, protocol, purpose="verification")
 
 
 def _current_model_config(db: Session, tenant_id: str, config_id: str) -> ModelConfig:
@@ -78,11 +78,14 @@ def _protocol(row: ModelConfig) -> ModelApiProtocol:
 
 
 def _snapshot(
+    db: Session,
     row: ModelConfig,
     protocol: ModelApiProtocol,
     *,
     purpose: Literal["runtime", "verification"],
 ) -> ResolvedModelConfig:
+    from app.licensing.relay import runtime_key
+
     options = current_protocol_options(row.protocol_options_json, protocol)
     legacy_extra_body: dict[str, Any] = {}
     if purpose == "runtime" and (
@@ -94,7 +97,7 @@ def _snapshot(
         tenant_id=row.tenant_id,
         api_protocol=protocol,
         base_url=row.base_url,
-        api_key_encrypted=row.api_key_encrypted,
+        api_key_encrypted=runtime_key(db, row),
         model=row.model,
         temperature=row.temperature,
         max_output_tokens=row.max_output_tokens,

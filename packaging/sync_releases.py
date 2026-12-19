@@ -47,15 +47,16 @@ def prepare(source, folder):
         asset = assets[name]
         path = folder / name
         if not path.exists():
-            with tempfile.NamedTemporaryFile(dir=folder) as out:
-                with httpx.stream("GET", asset["browser_download_url"], follow_redirects=True, timeout=90) as r:
+            # Close the downloaded file before verifying and linking it on Windows.
+            with tempfile.TemporaryDirectory(dir=folder) as temp:
+                downloaded = Path(temp) / name
+                with downloaded.open("wb") as out, httpx.stream("GET", asset["browser_download_url"], follow_redirects=True, timeout=90) as r:
                     r.raise_for_status()
                     for block in r.iter_bytes():
                         out.write(block)
-                out.flush()
-                if digest(Path(out.name)) != asset["digest"]:
+                if digest(downloaded) != asset["digest"]:
                     raise ValueError("Invalid downloaded file: " + name)
-                os.link(out.name, path)
+                os.link(downloaded, path)
         if path.stat().st_size != asset["size"] or digest(path) != asset["digest"]:
             raise ValueError("Invalid source file: " + name)
         files[name] = (path, asset["digest"])

@@ -1,3 +1,8 @@
+import { useEffect, useState } from 'react';
+import { VideoTransfer } from '../../VideoStudio';
+import { Bookmark } from 'lucide-react';
+import { api } from '@/api/client';
+import { notify } from '@/components/ui/app-toast';
 import ProductIcon from '@/components/ProductIcon';
 import IconThumbUp from '@/assets/icons/thumb-up.svg?react';
 import IconThumbDown from '@/assets/icons/thumb-down.svg?react';
@@ -94,6 +99,18 @@ export default function MessageBubble({ chat, item, render }: MessageBubbleProps
     attachments,
     statusOnly,
   } = render;
+  const [saved, setSaved] = useState(!!item.metadata?.result_saved_at);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setSaved(!!item.metadata?.result_saved_at), [item.id, item.metadata?.result_saved_at]);
+  async function saveResult() {
+    setSaving(true);
+    try {
+      const result = await api.put<{ saved: boolean }>(`/api/chat/messages/${encodeURIComponent(item.id)}/result?tenant_id=${encodeURIComponent(chat.tenantId)}&saved=${!saved}`, {});
+      setSaved(result.saved);
+      notify.info(result.saved ? '已保存到工作成果' : '已从工作成果移除，原回复保留');
+    } catch { notify.error('保存失败，请刷新会话后重试。'); }
+    finally { setSaving(false); }
+  }
   const queuedMessage = item.role === 'user' && item.metadata?.queued === true;
 
   return (
@@ -200,8 +217,24 @@ export default function MessageBubble({ chat, item, render }: MessageBubbleProps
             />
           )}
 
+          {item.isError && !chat.currentSessionRunning && <button type="button"
+            className="mt-2 text-sm text-teal-800 hover:underline"
+            onClick={() => {
+              const previous = chat.displayedMessages.slice(0, chat.displayedMessages.indexOf(item)).reverse()
+                .find(message => message.role === 'user' && !message.metadata?.queued);
+              if (!previous) return notify.info('未找到可恢复的要求，请重新输入。');
+              if (chat.input) return notify.info('请先处理当前输入框中的草稿。');
+              chat.setInput(previous.content);
+              notify.info('已恢复任务要求，请核对附件与执行进度后再发送。');
+            }}>恢复要求并编辑</button>}
           {canRateMessage(item) && (
             <div className={CHAT_FEEDBACK_CLASS}>
+              {chat.auth?.user.role === 'admin' && item.content?.trim() && (
+                <VideoTransfer compact content={item.content} className={CHAT_FEEDBACK_BTN_CLASS} />
+              )}
+              <button className={CHAT_FEEDBACK_BTN_CLASS} type="button" aria-pressed={saved} disabled={saving}
+                title={saved ? '从工作成果移除' : '保存到工作成果'} aria-label={saved ? '从工作成果移除' : '保存到工作成果'}
+                onClick={() => void saveResult()}><Bookmark size={15} fill={saved ? 'currentColor' : 'none'} /></button>
               <button
                 type="button"
                 className={cn(CHAT_FEEDBACK_BTN_CLASS, item.feedback_rating === 'up' && CHAT_FEEDBACK_BTN_ACTIVE_CLASS)}

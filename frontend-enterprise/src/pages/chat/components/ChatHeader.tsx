@@ -1,3 +1,4 @@
+import { LoaderCircle } from 'lucide-react';
 import { productDisplayText } from '@/employee';
 import IconEdit from '@/assets/icons/edit.svg?react';
 
@@ -29,8 +30,10 @@ export default function ChatHeader({ chat }: { chat: UseChatSession }) {
           )}
         </span>
       </div>
-
-
+      {chat.currentSessionRunning && <div className="flex shrink-0 items-center gap-2 text-xs text-teal-700" role="status">
+        <LoaderCircle className="size-4 animate-spin" />正在执行
+        <span className="hidden text-slate-500 lg:inline">可继续补充要求，消息将排队发送</span>
+      </div>}
     </div>
   );
 }

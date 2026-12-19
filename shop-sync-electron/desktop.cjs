@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog } = require("electron");
+const { app, BrowserWindow, dialog, Menu, Tray, nativeImage } = require("electron");
 const { spawn } = require("node:child_process");
 const { mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } = require("node:fs");
 const os = require("node:os");
@@ -44,6 +44,7 @@ async function backendOrigin(ready, child) {
 
 function run() {
   let window;
+  let tray;
   let child;
   let rendezvous;
   let quitting = false;
@@ -73,6 +74,7 @@ function run() {
     }, 9000).unref();
   });
   app.on("will-quit", () => {
+    tray?.destroy();
     if (!rendezvous) return;
     for (const name of ["ready.json", "ready.tmp", "stop"]) {
       try { unlinkSync(path.join(rendezvous, name)); } catch {}
@@ -98,6 +100,27 @@ function run() {
       webPreferences,
     });
     const sameOrigin = (url) => URL.canParse(url) && new URL(url).origin === origin;
+    // Keep the editor's own preferences and standalone window untouched.
+    window.webContents.on("frame-created", (_, { frame }) => {
+      if (frame.parent !== window.webContents.mainFrame) return;
+      frame.on("dom-ready", async () => {
+        try {
+          if (frame.name !== "zheron-video-editor" || !sameOrigin(frame.parent.url)
+            || new URL(frame.parent.url).pathname !== "/workspace/video"
+            || !/^http:\/\/127\.0\.0\.1:\d+\//.test(frame.url) || sameOrigin(frame.url)) return;
+          const css = readFileSync(path.join(__dirname, "video-editor.css"), "utf8");
+          const library = readFileSync(path.join(__dirname, "video-library.js"), "utf8");
+          await frame.executeJavaScript(`(() => {
+            const style = document.createElement("style");
+            style.textContent = ${JSON.stringify(css)};
+            document.head.append(style);
+            ${library}
+          })()`);
+        } catch {
+          // Navigation may detach the frame while the stylesheet is loading.
+        }
+      });
+    });
     window.webContents.on("will-navigate", (event, url) => {
       if (!sameOrigin(url)) event.preventDefault();
     });
@@ -108,6 +131,26 @@ function run() {
       if (sameOrigin(url)) void window.loadURL(url);
       return { action: "deny" };
     });
+    // Keep the normal close action. Minimize only when a tray icon was created.
+    if (process.platform === "win32" && entry === "/chat/") {
+      try {
+        const icon = nativeImage.createFromPath(path.join(__dirname, "..", "packaging", "assets", "zheron.png"));
+        if (!icon.isEmpty()) {
+          tray = new Tray(icon.resize({ width: 20, height: 20 }));
+          tray.setToolTip(title);
+          tray.setContextMenu(Menu.buildFromTemplate([
+            { label: "打开知鹭", click: () => focus(window) },
+            { type: "separator" },
+            { label: "退出知鹭", click: () => app.quit() },
+          ]));
+          tray.on("click", () => focus(window));
+          window.on("minimize", () => { if (!quitting && tray) window.hide(); });
+        }
+      } catch {
+        tray?.destroy();
+        tray = undefined;
+      }
+    }
     await window.loadURL(origin + entry);
     focus(window);
   }).catch(reportStartupError);

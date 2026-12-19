@@ -1,3 +1,7 @@
+import { Navigate, useLocation } from 'react-router-dom';
+import { EnterpriseRoute } from '@/enums/routes';
+import VideoStudio from '../VideoStudio';
+import Workbench from '../Workbench';
 import { type CSSProperties } from 'react';
 
 import { api, TENANT_ID } from '@/api/client';
@@ -14,15 +18,20 @@ import ChatDialogs from './components/ChatDialogs';
 
 export default function ChatGalleryPage() {
   const chat = useChatSession();
+  const { pathname } = useLocation();
+  const gallery = pathname === EnterpriseRoute.Gallery;
+  const video = pathname === EnterpriseRoute.Video;
   const auth = getEnterpriseAuthSession();
   const isAdmin = isEnterpriseAdmin(auth?.user);
 
-  async function startGalleryChat(agent: AgentProfileRead) {
+  if (video && !isAdmin) return <Navigate to={EnterpriseRoute.Workspace} replace />;
+
+  async function startGalleryChat(agent: AgentProfileRead, prompt?: string) {
     try {
-      await api.post<AgentProfileRead>(`/api/chat/agents/${agent.id}/use?tenant_id=${TENANT_ID}`, {});
+      await api.post<AgentProfileRead>(`/api/chat/agents/${agent.id}/use?tenant_id=${encodeURIComponent(chat.tenantId || TENANT_ID)}`, {});
       await chat.refreshAgents(agent.id);
       chat.setSessionAgentFilter(agent.id);
-      chat.openDraftForAgent(agent.id);
+      chat.openDraftForAgent(agent.id, prompt);
     } catch (error) {
       notify.error(error instanceof Error ? error.message : '无法打开数字员工');
     }
@@ -54,20 +63,20 @@ export default function ChatGalleryPage() {
         isSessionUnread={(session) => sessionHasUnreadReply(session, chat.sessionReadTimes, chat.sessionId)}
         onOpenSession={chat.openSession}
         onOpenGallery={chat.openGallery}
-        galleryActive
+        galleryActive={gallery}
         handoffCount={chat.handoffs.length}
         onOpenHandoffs={chat.openHandoffInbox}
         onRenameSession={chat.openRename}
         onDeleteSession={chat.requestDelete}
         onOpenAdmin={chat.openAdmin}
       />
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <EmployeeGalleryPage
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        {video ? <VideoStudio tenant={chat.tenantId} /> : gallery ? <EmployeeGalleryPage
           currentUser={auth?.user}
           isAdmin={isAdmin}
           onStartChat={startGalleryChat}
           onLogout={chat.logout}
-        />
+        /> : <Workbench chat={chat} start={startGalleryChat} />}
       </main>
       <ChatDialogs chat={chat} />
     </SidebarProvider>

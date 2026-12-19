@@ -113,7 +113,7 @@ export default function EmployeeAvatarEditor({
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
       <DialogContent
         aria-describedby={undefined}
-        className="flex max-h-[calc(100dvh-4rem)] w-[calc(100%-2rem)] flex-col gap-4 overflow-hidden rounded-[14px] px-5 py-4 sm:max-w-[680px]"
+        className="flex max-h-[calc(100dvh-4rem)] w-[calc(100%-2rem)] flex-col gap-4 overflow-hidden rounded-[14px] px-5 py-4 sm:max-w-[744px]"
       >
         <DialogHeader className="px-3">
           <DialogTitle className="text-sm font-normal leading-none text-[#757f9c]">
@@ -123,7 +123,7 @@ export default function EmployeeAvatarEditor({
 
         <div className="min-h-0 flex-1 space-y-[18px] overflow-y-auto px-3">
           <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-[18px] rounded-2xl border border-border bg-[linear-gradient(135deg,color-mix(in_srgb,var(--accent-soft)_34%,transparent),transparent_58%),var(--surface-subtle)] p-[18px]">
-            <EmployeeAvatar profile={profile} width={104} height={122} />
+            <EmployeeAvatar profile={profile} size={96} radius={14} />
             <div>
               <strong className="block text-sm text-foreground">{mode === 'upload' ? '自定义头像' : selected.label}</strong>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -134,22 +134,24 @@ export default function EmployeeAvatarEditor({
 
           <section className="space-y-3">
             <div className="flex items-baseline justify-between gap-3">
-              <strong className="text-[13px] text-foreground">默认头像</strong>
-              <span className="text-xs text-muted-foreground">选择一个适合岗位的默认头像。</span>
+              <strong className="text-[13px] text-foreground">员工形象库</strong>
+              <span className="text-xs text-muted-foreground">选择适合岗位的形象，保存后生效。</span>
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 min-[440px]:grid-cols-3 sm:grid-cols-5">
               {EMPLOYEE_AVATAR_PRESETS.map((preset) => {
                 const active = mode === 'preset' && selectedPreset === preset.key;
                 return (
                   <button
                     key={preset.key}
                     type="button"
+                    aria-pressed={active}
+                    aria-label={preset.label}
                     data-active={active}
                     onClick={() => {
                       setSelectedPreset(preset.key);
                       setMode('preset');
                     }}
-                    className="grid min-h-[88px] min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[14px] border border-border bg-(--surface) p-3 text-left text-foreground transition-all hover:-translate-y-px hover:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] hover:shadow-[0_14px_30px_rgba(30,24,16,0.08)] data-[active=true]:-translate-y-px data-[active=true]:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] data-[active=true]:shadow-[0_14px_30px_rgba(30,24,16,0.08)]"
+                    className="relative flex min-w-0 flex-col items-center gap-2 rounded-xl border border-border bg-[#f7f9fa] px-1 pb-2 pt-3 text-foreground transition-colors hover:border-teal-500 focus-visible:ring-2 focus-visible:ring-teal-600 data-[active=true]:border-teal-700 data-[active=true]:bg-[#ecf7f5] data-[active=true]:ring-1 data-[active=true]:ring-teal-700"
                   >
                     <EmployeeAvatar
                       profile={{
@@ -159,10 +161,13 @@ export default function EmployeeAvatarEditor({
                         avatarText: preset.text,
                         avatarTone: preset.tone,
                       }}
-                      size={52}
+                      size={88}
+                      radius={0}
+                      fit="contain"
+                      className="shadow-none! after:hidden!"
                     />
-                    <span className="min-w-0 truncate text-left font-[760]">{preset.label}</span>
-                    {active && <CheckOutlined className="text-accent" />}
+                    <span className="max-w-full truncate text-xs font-medium">{preset.label}</span>
+                    {active && <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-teal-700 text-xs text-white"><CheckOutlined /></span>}
                   </button>
                 );
               })}

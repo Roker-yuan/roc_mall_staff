@@ -21,7 +21,7 @@ Database = Annotated[Session, Depends(get_session)]
 
 
 class Activation(BaseModel):
-    cloud_tenant_id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    cloud_tenant_id: str = Field(pattern=r"^(?:[1-9][0-9]{0,18}|[A-Za-z][A-Za-z0-9]{0,29})$")
     device_name: str = Field(min_length=1, max_length=80, pattern=r"\S")
     username: str = Field(min_length=1, max_length=128)
     password: SecretStr
@@ -53,6 +53,31 @@ def captcha():
         return CloudClient("0").request("GET", "/captcha/image")
 
 
+class Registration(BaseModel):
+    invitation: SecretStr
+    name: str = Field(min_length=1, max_length=30, pattern=r"\S")
+    username: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{3,63}$")
+    password: SecretStr
+
+
+@router.post("/register")
+def register(tenant_id: str, body: Registration, db: Database):
+    with cloud_errors(), service.binding_lock:
+        if service.status(db, tenant_id)["state"] != "unbound":
+            raise HTTPException(409, "请在未绑定的工作区注册")
+        code = body.invitation.get_secret_value().strip().upper()
+        if len(code) != 32 or any(c not in "0123456789ABCDEF" for c in code):
+            raise HTTPException(400, "请检查邀请码格式")
+        client = CloudClient("0")
+        result = client.request("POST", "/commerce/invitations/register", {
+            "invitation": code, "name": body.name.strip(), "username": body.username,
+            "password": client.encrypted_password(body.password.get_secret_value()),
+        })
+        if not isinstance(result, dict) or not result.get("code"):
+            raise CloudError("请联系邀请方核对注册结果")
+        return {"code": result["code"]}
+
+
 @router.post("/activate")
 def activate(tenant_id: str, body: Activation, db: Database):
     with cloud_errors():
@@ -65,6 +90,27 @@ def renew(tenant_id: str, db: Database):
     with cloud_errors():
         service.manage(db, tenant_id, "renew")
         return service.status(db, tenant_id)
+
+
+class Voucher(BaseModel):
+    code: SecretStr
+
+
+@router.post("/redeem")
+def redeem(tenant_id: str, body: Voucher, db: Database):
+    code = body.code.get_secret_value().strip().replace("-", "").upper()
+    if len(code) != 32 or any(ch not in "0123456789ABCDEF" for ch in code):
+        raise HTTPException(400, "请检查兑换码格式")
+    with cloud_errors(), service.binding_lock:
+        client, row = service.authenticated(db, tenant_id)
+        client.request("POST", "/commerce/redeem", {"product": "ZHERON", "code": code})
+        try:
+            service.issue(db, client, row)
+            db.commit()
+        except (CloudError, InvalidLicense):
+            db.rollback()
+            return {"updated": False}
+        return {"updated": True, "subscription": service.status(db, tenant_id)}
 
 
 Quantity = Annotated[int, Field(strict=True, ge=0, le=100000)]

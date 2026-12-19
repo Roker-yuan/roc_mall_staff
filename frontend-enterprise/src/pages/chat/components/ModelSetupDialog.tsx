@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, ExternalLink, FlaskConical, Settings2 } from 'lucide-react';
 
+import PlanModelSetup from './PlanModelSetup';
 import { api } from '@/api/client';
 import {
   Dialog,
@@ -61,6 +62,7 @@ export default function ModelSetupDialog({
   onOpenChange,
   onConfigured,
 }: ModelSetupDialogProps) {
+  const [custom, setCustom] = useState(false);
   const [form, setForm] = useState<ModelSetupForm>(INITIAL_FORM);
   const [savedModelId, setSavedModelId] = useState('');
   const [testing, setTesting] = useState(false);
@@ -69,15 +71,22 @@ export default function ModelSetupDialog({
   const { t } = useI18n();
 
   useEffect(() => {
-    if (!open) return;
+    setCustom(false);
     setForm(INITIAL_FORM);
     setSavedModelId('');
     setTesting(false);
     setTestResult(null);
+  }, [open, tenantId]);
+
+  useEffect(() => {
+    if (!open || !custom || !canConfigure) return;
+    let active = true;
     void api
       .get<{ protocols: ModelSetupForm['apiProtocol'][] }>(`/api/enterprise/model-configs/protocols?tenant_id=${encodeURIComponent(tenantId)}`)
-      .then((result) => setAvailableProtocols(result.protocols));
-  }, [open, tenantId]);
+      .then((result) => { if (active) setAvailableProtocols(result.protocols); })
+      .catch(() => { if (active) notify.error('无法读取模型协议，请检查连接后重试'); });
+    return () => { active = false; };
+  }, [open, tenantId, custom, canConfigure]);
 
   const updateForm = <K extends keyof ModelSetupForm>(key: K, value: ModelSetupForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -154,7 +163,7 @@ export default function ModelSetupDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(value) => { if (!testing) onOpenChange(value); }}>
       <DialogContent className="max-h-[calc(100dvh-32px)] overflow-y-auto sm:max-w-[680px]">
         <DialogHeader>
           <div className="mb-[8px] grid size-[40px] place-items-center rounded-[8px] bg-[#f2f6ff] text-[#1a71ff]">
@@ -166,7 +175,22 @@ export default function ModelSetupDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {canConfigure ? (
+        {canConfigure && (
+          <div className="flex gap-2" role="group" aria-label="模型来源">
+            <Button type="button" disabled={testing} aria-pressed={!custom} variant={custom ? 'outline' : 'default'}
+              onClick={() => setCustom(false)}>套餐模型</Button>
+            <Button type="button" disabled={testing} aria-pressed={custom} variant={custom ? 'default' : 'outline'}
+              onClick={() => setCustom(true)}>自备模型</Button>
+          </div>
+        )}
+        {canConfigure && !custom ? (
+          <PlanModelSetup key={tenantId} tenantId={tenantId} busy={testing} setBusy={setTesting}
+            onConfigured={(model) => {
+              onConfigured(model);
+              onOpenChange(false);
+              notify.success('套餐模型已启用，草稿未发送');
+            }} />
+        ) : canConfigure ? (
           <div className="grid gap-[14px] py-[4px] sm:grid-cols-2">
             <LabeledField label="配置名称">
               <Input value={form.name} onChange={(event) => updateForm('name', event.target.value)} />
@@ -243,7 +267,7 @@ export default function ModelSetupDialog({
           </div>
         )}
 
-        {testResult && (
+        {custom && testResult && (
           <div
             className={testResult.success
               ? 'flex items-start gap-[10px] rounded-[8px] border border-[#b7e4c7] bg-[#f0fbf4] p-[12px] text-[13px] text-[#247447]'
@@ -268,10 +292,10 @@ export default function ModelSetupDialog({
             </Button>
           )}
           <div className="flex justify-end gap-[8px]">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {testResult?.success ? '返回对话' : '稍后配置'}
+            <Button type="button" disabled={testing} variant="outline" onClick={() => onOpenChange(false)}>
+              {custom && testResult?.success ? '返回对话' : '稍后配置'}
             </Button>
-            {canConfigure && !testResult?.success && (
+            {canConfigure && custom && !testResult?.success && (
               <Button type="button" disabled={testing} onClick={() => void saveAndTest()}>
                 <FlaskConical className="size-[15px]" />
                 {testing ? '正在测试' : savedModelId ? '保存并重新测试' : '保存并测试'}

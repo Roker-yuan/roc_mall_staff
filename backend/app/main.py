@@ -11,6 +11,7 @@ from app.api import (
     agents,
     auth,
     channels,
+    clipforge,
     chat,
     desktop_updates,
     desktop_storage,
@@ -119,5 +120,6 @@ app.include_router(shop_sync.router)
 app.include_router(shop_mcp.router)
 app.include_router(desktop_updates.router)
 app.include_router(desktop_storage.router)
+app.include_router(clipforge.router)
 app.include_router(traces.router)
 app.include_router(mock.router)

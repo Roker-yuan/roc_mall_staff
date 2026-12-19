@@ -562,3 +562,80 @@ def _install_passing_verification_client(monkeypatch) -> None:
             return {"ok": True}
 
     monkeypatch.setattr("app.api.model_configs.LLMClient", PassingClient)
+
+
+def test_relay_refresh_is_scoped_and_never_saved(tmp_path, monkeypatch):
+    import secrets
+    from types import SimpleNamespace
+    import pytest
+    from app.api.model_configs import sync_relay
+    from app.licensing import relay
+    from app.llm.model_config_resolver import resolve_model_config_for_runtime
+    from app.security.encryption import decrypt_secret
+
+    _install_passing_verification_client(monkeypatch)
+    raw = {"provider": "CUSTOM", "model": "model-a", "endpoint": "https://relay.example/v1",
+           "token": secrets.token_hex(20)}
+    binding = SimpleNamespace(device_id="123", cloud_tenant_id="42", device_name="test")
+    client = SimpleNamespace(request=lambda *args: dict(raw))
+    monkeypatch.setattr(relay.service, "authenticated", lambda db, tenant: (client, binding))
+    monkeypatch.setattr(relay, "fingerprint", lambda: "a" * 64)
+    with _db(tmp_path) as db:
+        item = sync_relay("tenant_a", db)
+        assert item.id == sync_relay("tenant_a", db).id
+        assert not item.enabled and raw["token"] not in item.model_dump_json()
+        assert db.get(ModelConfig, item.id).api_key_encrypted == ""
+        with pytest.raises(HTTPException):
+            resolve_model_config_for_runtime(db, "tenant_a", item.id)
+        result = run_model_config_test(item.id, tenant_id="tenant_a", activate_if_initial=True, db=db)
+        assert result.success and result.activated
+        raw["token"] = secrets.token_hex(20)
+        cfg = resolve_model_config_for_runtime(db, "tenant_a", item.id)
+        assert decrypt_secret(cfg.api_key_encrypted) == raw["token"]
+        assert db.get(ModelConfig, item.id).api_key_encrypted == ""
+        with pytest.raises(HTTPException):
+            resolve_model_config_for_runtime(db, "tenant_b", item.id)
+        for key, value in [("endpoint", "https://other.example/v1"), ("model", "model-b"),
+                           ("endpoint", "http://insecure.example/v1")]:
+            original = raw[key]
+            raw[key] = value
+            with pytest.raises(HTTPException):
+                resolve_model_config_for_runtime(db, "tenant_a", item.id)
+            raw[key] = original
+        binding.cloud_tenant_id = "43"
+        with pytest.raises(HTTPException):
+            resolve_model_config_for_runtime(db, "tenant_a", item.id)
+
+
+def test_relay_compatible_endpoints_use_scoped_bearer_without_redirects(monkeypatch):
+    import json
+    import secrets
+    import httpx
+    from app.llm import LLMClient
+
+    secret = secrets.token_hex(24)
+    calls = []
+
+    def send(client, request, **kwargs):
+        assert not client.follow_redirects
+        assert request.headers.get("Authorization") == "Bearer " + secret
+        assert json.loads(request.content)["model"] == "example"
+        calls.append(str(request.url))
+        return httpx.Response(200, request=request, json={
+            "id": "test", "object": "chat.completion", "created": 1, "model": "example",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
+                         "finish_reason": "stop"}],
+        })
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    for domain in ("lanyiapi.com", "api.sharesai.xyz", "api.openai-proxy.org", "gateway.example"):
+        url = f"https://{domain}/v1"
+        row = ModelConfig(id="relay_test", tenant_id="tenant_a", name="relay", model="example",
+                          base_url=url, api_key_encrypted=encrypt_secret(secret))
+        client = LLMClient(row)
+        try:
+            assert client.generate_text("test", "ping") == "ok"
+            assert calls[-1] == url + "/chat/completions"
+        finally:
+            client.client.close()
+    assert len(calls) == 4

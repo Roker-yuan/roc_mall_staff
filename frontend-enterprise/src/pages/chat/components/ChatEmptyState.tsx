@@ -43,9 +43,9 @@ export default function ChatEmptyState({ chat }: { chat: UseChatSession }) {
               style={{ fontSize: `${greetingFontSize}px` }}
               title={displayName}
             >
-              Hello 我是{displayName}！
+              你好，我是{displayName}
             </strong>
-            <span className={CHAT_EMPTY_SUBTITLE_CLASS}>我们来做什么？</span>
+            <span className={CHAT_EMPTY_SUBTITLE_CLASS}>告诉我目标和可用资料，我们就可以开始。</span>
           </div>
         </div>
       </div>
@@ -68,6 +68,11 @@ export default function ChatEmptyState({ chat }: { chat: UseChatSession }) {
           ))}
         </div>
       </div>
+      {!chat.input && <div className="flex flex-wrap justify-center gap-2 px-4">
+        {['介绍你能完成的工作和需要的资料', '整理我提供的资料，列出待办事项', '帮我制定本周的工作计划'].map(prompt =>
+          <button key={prompt} className="rounded-xl border border-teal-100 bg-white px-3 py-2 text-sm text-teal-800 hover:bg-teal-50"
+            onClick={() => chat.setInput(prompt)}>{prompt}</button>)}
+      </div>}
     </div>
   );
 }

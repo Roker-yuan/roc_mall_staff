@@ -8,12 +8,11 @@ from sqlmodel import Session, select
 
 from app.config import get_settings
 from app.db import engine
-from app.db.models import CloudBinding, ScheduledTaskRun
+from app.db.models import CloudBinding
 from app.licensing.client import CloudError
 from app.licensing.license import InvalidLicense
 from app.licensing.quota import claims_for
 from app.licensing.service import manage, pending_orders
-from app.shop_sync.models import RunState, ShopRun
 
 logger = logging.getLogger(__name__)
 _stop = threading.Event()
@@ -21,14 +20,8 @@ _thread: threading.Thread | None = None
 
 
 def pending_action(db: Session, row: CloudBinding) -> str | None:
-    if row.trial_pending:
-        for model, start in ((ScheduledTaskRun, ScheduledTaskRun.started_at), (ShopRun, ShopRun.created_at)):
-            completed = db.exec(select(model.id).where(
-                model.tenant_id == row.tenant_id, start >= row.activated_at,
-                model.status == RunState.SUCCEEDED.value,
-            ).limit(1)).first()
-            if completed:
-                return "trial"
+    if not row.license_token:
+        return "orders" if pending_orders(db, row) else None
     try:
         if not claims_for(row).refresh_due(int(time.time())):
             return "orders" if pending_orders(db, row) else None

@@ -6,7 +6,6 @@ import { Switch } from '@/components/ui/switch';
 import { useI18n, type AppLocale } from '@/i18n';
 import { useWorkspacePreferences, type WorkspacePreferences } from '@/lib/workspace-preferences';
 import AccountProfile from '@/components/AccountProfile';
-import SubscriptionSettings from '@/components/SubscriptionSettings';
 import StorageSettings from '@/components/StorageSettings';
 import { OPEN_ABOUT_EVENT, useUpdatePreferences } from '@/hooks/use-update-preferences';
 
@@ -37,7 +36,7 @@ export default function GeneralSettings() {
   return <main className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-8 sm:py-10">
     <header className="mb-8 flex items-start justify-between gap-4">
       <div><h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[#1c3039]"><Settings2 className="size-6 text-primary" aria-hidden="true" />通用设置</h1>
-        <p className="mt-2 text-sm leading-6 text-[#687985]">调整语言、采集习惯和应用更新方式。</p></div>
+        <p className="mt-2 text-sm leading-6 text-[#687985]">管理个人资料、工作偏好、文件存储和应用更新。</p></div>
       {notice && <span role="status" className="mt-2 flex items-center gap-1.5 text-xs text-primary"><Check className="size-3.5" />{notice}</span>}
     </header>
     <AccountProfile />
@@ -65,7 +64,6 @@ export default function GeneralSettings() {
       </div>
     </section>
     {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
-    <SubscriptionSettings />
     <StorageSettings />
     <section aria-labelledby="application-updates" className="mt-6 rounded-xl border border-[#e6ebee] bg-white px-5 sm:px-7">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1f3] py-5"><h2 id="application-updates" className="font-semibold text-[#1c3039]">应用更新</h2>

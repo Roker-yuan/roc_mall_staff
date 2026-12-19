@@ -17,6 +17,7 @@ from app.db.models import User, utc_now
 from app.licensing import quota
 from app.paths import user_data_dir
 from app.security.permissions import require_tenant_admin
+from app.shop_sync.analysis import AnalysisRequest, analyze
 from app.shop_sync.catalog import PlatformDefinition, platform_catalog
 from app.shop_sync.models import (
     BindingState,
@@ -112,6 +113,7 @@ class ReportRead(BaseModel):
 
 class RunRead(BaseModel):
     id: str
+    shop_name: str | None = None
     platform: ShopPlatform
     connection_id: str
     start_date: date
@@ -133,10 +135,12 @@ class RunHistoryRead(BaseModel):
     latest_run: RunRead | None = None
 
 
-def _read_run(db: Session, row: ShopRun) -> RunRead:
-    reports = db.exec(select(ShopReport).where(ShopReport.run_id == row.id)).all()
+def _read_run(db: Session, row: ShopRun, reports=None, shop_name: str | None = None) -> RunRead:
+    if reports is None:
+        reports = db.exec(select(ShopReport).where(ShopReport.run_id == row.id)).all()
     return RunRead(
         id=row.id,
+        shop_name=shop_name,
         platform=row.platform,
         connection_id=row.connection_id,
         start_date=row.start_date,
@@ -372,13 +376,32 @@ def open_shop(request: OpenShopRequest, user: AdminUser, db: ShopDatabase, platf
     return row
 
 
+@router.post("/brief")
+def store_brief(request: AnalysisRequest, user: AdminUser, db: ShopDatabase):
+    for shop_id in request.shop_ids:
+        quota.require_access(db, user.tenant_id, "shops", shop_id)
+    try:
+        return analyze(db, user.tenant_id, user_data_dir() / "shop-sync", request.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, "请核对店铺权限和报表日期") from exc
+
+
 @router.get("/runs", response_model=list[RunRead])
 def runs(user: AdminUser, db: ShopDatabase, connection_id: str | None = None, platform: ShopPlatform = ShopPlatform.TMALL):
     query = select(ShopRun).where(ShopRun.deleted_at.is_(None), ShopRun.tenant_id == user.tenant_id, ShopRun.platform == platform)
     if connection_id:
         query = query.where(ShopRun.connection_id == connection_id)
     rows = db.exec(query.order_by(ShopRun.created_at.desc(), ShopRun.id.desc()).limit(30)).all()
-    return [_read_run(db, row) for row in rows]
+    if not rows:
+        return []
+    shops = dict(db.exec(select(ShopConnection.profile_id, ShopConnection.shop_name).where(
+        ShopConnection.tenant_id == user.tenant_id, ShopConnection.platform == platform,
+        ShopConnection.profile_id.in_([row.connection_id for row in rows]),
+    )).all())
+    grouped: dict[str, list[ShopReport]] = {}
+    for report in db.exec(select(ShopReport).where(ShopReport.run_id.in_([row.id for row in rows]))):
+        grouped.setdefault(report.run_id, []).append(report)
+    return [_read_run(db, row, grouped.get(row.id, []), shops.get(row.connection_id)) for row in rows]
 
 
 @router.get("/runs/history", response_model=RunHistoryRead)

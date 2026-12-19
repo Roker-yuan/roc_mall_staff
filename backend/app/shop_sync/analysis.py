@@ -137,7 +137,7 @@ def catalog(db: Session, tenant_id: str):
     result = []
     for shop in shops:
         sources = db.exec(select(ShopRun, ShopReport).join(ShopReport, ShopReport.run_id == ShopRun.id)
-            .where(ShopRun.tenant_id == tenant_id, ShopRun.connection_id == shop.profile_id)
+            .where(ShopRun.tenant_id == tenant_id, ShopRun.deleted_at.is_(None), ShopRun.connection_id == shop.profile_id)
             .order_by(ShopRun.created_at.desc()).limit(100)).all()
         result.append({"shop_id": shop.profile_id, "shop_name": shop.shop_name, "platform": shop.platform,
             "reports": [{"run_id": run.id, "kind": report.kind, "name": REPORT_LABELS.get(report.kind, report.kind),
@@ -195,7 +195,7 @@ def _period(db, tenant_id, root, shops, start, end):
     output = []
     for shop in shops:
         sources = db.exec(select(ShopRun, ShopReport).join(ShopReport, ShopReport.run_id == ShopRun.id)
-            .where(ShopRun.tenant_id == tenant_id, ShopRun.connection_id == shop.profile_id,
+            .where(ShopRun.tenant_id == tenant_id, ShopRun.deleted_at.is_(None), ShopRun.connection_id == shop.profile_id,
                    ShopRun.end_date >= start, ShopRun.start_date <= end)
             .order_by(ShopRun.created_at.desc(), ShopRun.id.desc()).limit(101)).all()
         warnings, evidence = [], []

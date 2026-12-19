@@ -365,3 +365,28 @@ def test_existing_desktop_sop_upgrade_is_idempotent_and_preserves_customizations
     db.commit()
     assert branch.head_version == version
     assert branch.content_json["name"] == "自定义"
+
+
+def test_local_brief_is_tenant_scoped_and_ignores_deleted_runs(data, monkeypatch):
+    from fastapi import HTTPException
+    from app.api import shop_sync
+    from app.shop_sync.analysis import AnalysisRequest
+
+    db, root = data
+    archive(db, root / "shop-sync", HEADER + "s1,p1,2026-12-04,已付款,18.00,A,13800000000\n")
+    monkeypatch.setattr(shop_sync, "user_data_dir", lambda: root)
+    checked = []
+    monkeypatch.setattr(shop_sync.quota, "require_access", lambda _, *args: checked.append(args))
+    owner = db.get(User, "owner")
+    request = AnalysisRequest(shop_ids=["shop"], start_date=date(2026, 12, 4), end_date=date(2026, 12, 5))
+    report = shop_sync.store_brief(request, owner, db)
+    assert checked == [("tenant", "shops", "shop")]
+    assert report["period"]["shops"][0]["metrics_by_report"]["orders"]["paid_amount"] == "18.00"
+    assert "13800000000" not in json.dumps(report)
+    run = db.get(ShopRun, "run")
+    run.deleted_at = datetime.now()
+    db.add(run)
+    db.commit()
+    assert not shop_sync.store_brief(request, owner, db)["period"]["shops"][0]["metrics_by_report"]
+    with pytest.raises(HTTPException):
+        shop_sync.store_brief(request.model_copy(update={"shop_ids": ["foreign"]}), owner, db)

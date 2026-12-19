@@ -15,9 +15,17 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 function setup() {
   const onPaid = vi.fn().mockResolvedValue(undefined);
-  render(<I18nProvider><SubscriptionBilling tenant="local" plan="FREE" onPaid={onPaid} onClose={vi.fn()} /></I18nProvider>);
+  render(<I18nProvider><SubscriptionBilling tenant="local" plan="TRIAL" onPaid={onPaid} onClose={vi.fn()} /></I18nProvider>);
   return { user: userEvent.setup(), onPaid };
 }
+
+it('已扣款待开通时停止重复购买', async () => {
+  vi.mocked(api.get).mockResolvedValueOnce({ offers: [offer], orders: [{ ...order, status: 'ACTIVATING' }] });
+  setup();
+  expect(await screen.findByText('已付款，等待开通，请勿重复支付')).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '购买' }).disabled).toBe(true);
+  expect(api.post).not.toHaveBeenCalled();
+});
 
 it.each([['alipay', '支付宝'], ['wxpay', '微信支付']])('使用 %s 扫码，仅在云端确认收款后续签', async (channel, label) => {
   const pending = { ...order, channel };

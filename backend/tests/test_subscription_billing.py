@@ -15,6 +15,38 @@ from app.security.auth import get_current_user
 
 
 PREFIX = "/api/enterprise/subscription"
+
+
+def test_invitation_registration_ignores_client_permissions(billing, monkeypatch):
+    client, _, cloud = billing
+    monkeypatch.setattr(service, "status", lambda *_: {"state": "unbound"})
+    monkeypatch.setattr("app.api.subscription.CloudClient", lambda tenant: cloud)
+    cloud.encrypted_password.return_value = "cipher"
+    cloud.request.return_value = {"code": "QYABC"}
+    body = {"invitation": "b" * 32, "name": "Demo", "username": "owner", "password": "mock",
+            "packageId": "other", "role": "other"}
+    url = PREFIX + "/register?tenant_id=local"
+    assert client.post(url, json=body).json() == {"code": "QYABC"}
+    cloud.request.assert_called_once_with("POST", "/commerce/invitations/register", {
+        "invitation": "B" * 32, "name": "Demo", "username": "owner", "password": "cipher"})
+    monkeypatch.setattr(service, "status", lambda *_: {"state": "active"})
+    assert client.post(url, json=body).status_code == 409
+
+
+def test_redeem_is_bound_to_admin_and_server_product(billing, monkeypatch):
+    client, admin, cloud = billing
+    url = PREFIX + "/redeem?tenant_id=local"
+    body = {"code": "a" * 32, "product": "OTHER", "days": 999}
+    assert client.post(url, json={"code": "bad"}).status_code == 400
+    assert client.post(PREFIX + "/redeem?tenant_id=other", json=body).status_code == 403
+    cloud.request.assert_not_called()
+    monkeypatch.setattr(service, "issue", Mock(side_effect=service.CloudError("offline")))
+    assert client.post(url, json=body).json() == {"updated": False}
+    cloud.request.assert_called_once_with("POST", "/commerce/redeem", {"product": "ZHERON", "code": "A" * 32})
+    admin.role = "member"
+    assert client.post(url, json=body).status_code == 403
+
+
 ORDER = {
     "planCode": "TEAM",
     "days": 30,

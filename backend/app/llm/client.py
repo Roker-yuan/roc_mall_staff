@@ -76,6 +76,7 @@ class LLMClient:
             )
         except ValueError as exc:
             raise LLMError("MODEL_PROTOCOL_UNSUPPORTED") from exc
+        self.managed_relay = str(getattr(model_config, "id", "")).startswith("relay_")
         api_key = decrypt_secret(model_config.api_key_encrypted)
         if not api_key:
             raise LLMError("Model API key is not configured")
@@ -86,7 +87,11 @@ class LLMClient:
         )
         self.base_url = str(model_config.base_url or "")
         if protocol is ModelApiProtocol.OPENAI_CHAT_COMPLETIONS:
+            options = {}
+            if self.managed_relay:
+                options = {"http_client": httpx.Client(follow_redirects=False, trust_env=False), "max_retries": 0}
             self.client = OpenAI(
+                **options,
                 api_key=api_key,
                 base_url=self.base_url,
                 timeout=self.timeout_seconds,
@@ -963,6 +968,8 @@ def _empty_response_detail(client: Any, diagnostics: list[str]) -> str:
 
 
 def _provider_failure_detail(client: Any, exc: Exception) -> str:
+    if getattr(client, "managed_relay", False):
+        return "套餐模型请求失败，请检查服务商状态、模型权限和剩余额度"
     model = _safe_fragment(getattr(client, "model", None), 80) or "unknown"
     endpoint = _endpoint_label(getattr(client, "base_url", None))
     timeout = getattr(client, "timeout_seconds", None)

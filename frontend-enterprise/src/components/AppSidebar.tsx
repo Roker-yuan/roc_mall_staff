@@ -1,3 +1,6 @@
+import { NavLink } from 'react-router-dom';
+import { LayoutDashboard, FolderOpen, ListChecks, MessagesSquare, Store, BookOpen, Clapperboard } from 'lucide-react';
+import { getEnterpriseAuthSession, isEnterpriseAdmin } from '@/auth';
 import AppHeader from './AppHeader';
 import { clearEnterpriseAuthSession } from '../auth';
 import { useMemo } from 'react';
@@ -58,6 +61,7 @@ type NavItem = {
 };
 
 const PRIMARY_NAV: NavItem[] = [
+  { route: EnterpriseRoute.Workspace, label: '工作台', Icon: IconPlatform },
   { route: EnterpriseRoute.Platform, label: '开放广场平台', Icon: IconPlatform },
   { route: EnterpriseRoute.Agents, label: '我的数字员工', Icon: IconAgents },
 ];
@@ -277,6 +281,27 @@ function AgentSwitcher({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+function WorkspaceLinks({ compact = false }: { compact?: boolean }) {
+  const admin = isEnterpriseAdmin(getEnterpriseAuthSession()?.user);
+  const links = [
+    [EnterpriseRoute.Workspace, '工作台', LayoutDashboard],
+    [EnterpriseRoute.Messages, '消息中心', MessagesSquare],
+    [EnterpriseRoute.Tasks, '任务中心', ListChecks],
+    [EnterpriseRoute.Results, '工作成果', FolderOpen],
+    [EnterpriseRoute.Video, '视频创作', Clapperboard],
+    [EnterpriseRoute.ShopSync, '店铺管理', Store],
+    [EnterpriseRoute.Knowledge, '知识库', BookOpen],
+  ] as const;
+  return <nav aria-label="工作导航" className="grid gap-0.5">
+    {links.map(([to, label, Icon]) => !admin && (to === EnterpriseRoute.ShopSync || to === EnterpriseRoute.Video) ? null :
+      <NavLink end key={to} to={to} title={label} aria-label={label} className={({ isActive }) => cn(
+        'flex h-9 items-center gap-3 rounded-lg text-sm transition-colors hover:bg-teal-50 hover:text-teal-800',
+        compact ? 'w-9 justify-center' : 'px-5',
+        isActive ? 'bg-[#e3f3ef] font-semibold text-teal-800' : 'text-slate-600'
+      )}><Icon size={16} />{!compact && label}</NavLink>)}
+  </nav>;
 }
 
 function SidebarFooterActions({ onOpenChat }: { onOpenChat: () => void }) {
@@ -993,7 +1018,8 @@ function CollapsedChatSidebar({
         </Tooltip>
       </div>
 
-      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-[16px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto">
+        <WorkspaceLinks compact />
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -1162,7 +1188,7 @@ function ChatSidebarVariant({
   return (
     <Sidebar collapsible="icon" className={SIDEBAR_SHELL_CLASS}>
       <div className="flex h-full w-(--sidebar-width) shrink-0 flex-col">
-        <SidebarHeader className="gap-[24px] px-[20px] pt-[10px]">
+        <SidebarHeader className="gap-3 overflow-y-auto max-h-[65vh] px-[20px] pt-[10px]">
           <div className="flex items-center justify-between">
             <AboutProduct />
             <button
@@ -1176,7 +1202,8 @@ function ChatSidebarVariant({
             </button>
           </div>
 
-          <div className="flex flex-col gap-[16px]">
+          <div className="flex flex-col gap-1">
+            <WorkspaceLinks />
             <button
               type="button"
               onClick={onOpenGallery}

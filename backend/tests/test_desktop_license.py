@@ -73,6 +73,46 @@ def test_signed_but_inapplicable_license_is_rejected(signing_key, changes):
         _verify(signing_key, _token(signing_key, **changes))
 
 
+@pytest.mark.parametrize("identifier,header", [
+    ("QY000001", "X-Tenant-Code"), ("T16BJ2GOsTBJ", "X-Tenant-Code"), ("123", "X-Tenant-Id"),
+])
+def test_enterprise_login_normalizes_identity(identifier, header, monkeypatch):
+    import httpx
+    from app.api.subscription import Activation
+    from app.licensing.client import CloudClient, CloudError
+    from app.config import get_settings
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    config = get_settings()
+    key = rsa.generate_private_key(65537, 2048).public_key()
+    der = key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    monkeypatch.setattr(config, "zheron_cloud_rsa_public_key", base64.b64encode(der).decode())
+    monkeypatch.setattr(config, "zheron_cloud_url", "http://localhost:18760")
+    form = Activation(cloud_tenant_id=identifier, device_name="test", username="test", password="test")
+    sent = []
+    tenant = "123"
+
+    def respond(method, url, **kwargs):
+        sent.append(kwargs["headers"])
+        payload = base64.urlsafe_b64encode(b'{"sid":"test"}').decode()
+        return httpx.Response(200, request=httpx.Request(method, url),
+                              headers={"Set-Cookie": "refresh_token=test"},
+                              json={"success": True, "data": {"tenantId": tenant,
+                                    "accessToken": f"x.{payload}.x"}})
+
+    monkeypatch.setattr(httpx, "request", respond)
+    client = CloudClient(form.cloud_tenant_id)
+    client.login("test", "test", "", "")
+    assert sent[0][header] == identifier
+    assert client.tenant == "123"
+    client.request("GET", "/zheron/device")
+    assert sent[1]["X-Tenant-Id"] == "123" and "X-Tenant-Code" not in sent[1]
+    tenant = "456" if identifier.isdigit() else "0"
+    with pytest.raises(CloudError):
+        CloudClient(identifier).login("test", "test", "", "")
+
+
 def test_issuer_and_payload_cannot_be_replaced(signing_key):
     token = _token(signing_key)
     header, payload, signature = token.split(".")
@@ -105,12 +145,28 @@ def binding_db(tmp_path, monkeypatch, signing_key):
         db.add(CloudBinding(
             tenant_id="local", cloud_tenant_id="123", device_id="456", device_name="Mac",
             session_encrypted="old", license_token=_token(
-                signing_key, fingerprint=fingerprint(), planCode="FREE", subscriptionExpiresAt=0,
+                signing_key, fingerprint=fingerprint(), planCode="TRIAL", subscriptionExpiresAt=now + 2 * OFFLINE_SECONDS,
                 iat=now, exp=now + OFFLINE_SECONDS,
             ),
         ))
         db.commit()
         yield db
+
+
+def test_tenant_code_cannot_bind_same_company_to_another_workspace(binding_db, monkeypatch):
+    from app.api.subscription import Activation
+    from app.licensing.client import CloudClient, CloudError
+    from app.licensing.service import activate
+
+    def login(client, *_):
+        assert client.tenant == "QY000001"
+        client.tenant = "123"
+
+    monkeypatch.setattr(CloudClient, "login", login)
+    credentials = Activation(cloud_tenant_id="QY000001", device_name="QA",
+                             username="test", password="test")
+    with pytest.raises(CloudError, match="已绑定其他本地工作区"):
+        activate(binding_db, "other", credentials)
 
 
 def test_cache_survives_network_failure_and_rejects_copied_database(binding_db, tmp_path, monkeypatch):
@@ -123,7 +179,7 @@ def test_cache_survives_network_failure_and_rejects_copied_database(binding_db, 
     monkeypatch.setattr(CloudClient, "refresh", offline)
     with pytest.raises(CloudError):
         manage(binding_db, "local", "renew")
-    assert status(binding_db, "local")["plan"] == "FREE"
+    assert status(binding_db, "local")["plan"] == "TRIAL"
     assert status(binding_db, "other")["state"] == "unbound"
     monkeypatch.setenv("ULTRARAG_DATA_DIR", str(tmp_path / "other"))
     assert status(binding_db, "local")["state"] == "invalid"
@@ -148,33 +204,52 @@ def test_session_encryption_binds_cloud_and_tenant(binding_db, monkeypatch):
         CloudClient("123")
 
 
-def test_trial_checks_success_after_activation_in_current_workspace(binding_db):
-    from datetime import timedelta
+def test_expired_company_can_buy_before_activating_new_device(binding_db, monkeypatch, signing_key):
+    import time
 
-    from app.db.models import CloudBinding, ScheduledTaskRun
-    from app.licensing.worker import pending_action
+    from app.api.subscription import Activation
+    from app.db.models import CloudBinding
+    from app.licensing import service
+    from app.licensing.client import CloudClient, fingerprint
 
     db = binding_db
-    row = db.get(CloudBinding, "local")
-    assert pending_action(db, row) is None
-    run = ScheduledTaskRun(tenant_id="other", scheduled_task_id="task", agent_id="agent", user_id="user",
-                           scheduled_for=row.activated_at, started_at=row.activated_at, status="succeeded")
-    db.add(run)
-    db.commit()
-    assert pending_action(db, row) is None
-    run.tenant_id = "local"
-    run.started_at = row.activated_at - timedelta(seconds=1)
-    db.commit()
-    assert pending_action(db, row) is None
-    run.started_at = row.activated_at
-    run.status = "failed"
-    db.commit()
-    assert pending_action(db, row) is None
-    run.status = "succeeded"
-    db.commit()
-    assert pending_action(db, row) == "trial"
-    row.trial_pending = False
-    assert pending_action(db, row) is None
+    monkeypatch.setattr(CloudClient, "login", lambda client, *_: setattr(client, "tenant", "789"))
+    monkeypatch.setattr(CloudClient, "encrypted_session", lambda *_: "session")
+    monkeypatch.setattr(CloudClient, "refresh", lambda *_: None)
+    monkeypatch.setattr(service, "usage", lambda *_: {})
+    calls = []
+
+    def request(self, method, path, body=None):
+        calls.append(path)
+        if path == "/zheron/subscription/current":
+            return {"planCode": "EXPIRED", "trialAvailable": False}
+        assert path == "/zheron/device/activate"
+        now = int(time.time())
+        return {"license": _token(signing_key, tenantId="789", fingerprint=fingerprint(),
+                                  iat=now, exp=now + 300, subscriptionExpiresAt=now + 300)}
+
+    monkeypatch.setattr(CloudClient, "request", request)
+    service.activate(db, "other", Activation(cloud_tenant_id="789", device_name="QA",
+                                             username="test", password="test"))
+    assert calls == ["/zheron/subscription/current"]
+    assert service.status(db, "other")["state"] == "expired"
+    assert not db.get(CloudBinding, "other").license_token
+    service.manage(db, "other", "renew")
+    assert service.status(db, "other")["plan"] == "PRO"
+
+
+def test_legacy_free_token_no_longer_grants_access(binding_db, signing_key):
+    import time
+
+    from app.db.models import CloudBinding
+    from app.licensing.client import fingerprint
+    from app.licensing.service import status
+
+    now = int(time.time())
+    row = binding_db.get(CloudBinding, "local")
+    row.license_token = _token(signing_key, fingerprint=fingerprint(), planCode="FREE",
+                               subscriptionExpiresAt=0, iat=now, exp=now + 300)
+    assert status(binding_db, "local")["state"] == "invalid"
 
 
 def test_renewal_rejects_tampered_response_but_keeps_rotated_cookie(binding_db, monkeypatch):
@@ -340,14 +415,14 @@ def test_payment_watches_resume_after_restart_and_require_signed_renewal(binding
 
         monkeypatch.setattr(CloudClient, "request", request)
         assert service.manage(db, "local", "orders") is False
-        assert service.status(db, "local")["plan"] == "FREE"
+        assert service.status(db, "local")["plan"] == "TRIAL"
         first["status"] = "PAID"
         second["status"] = "EXPIRED"
         with pytest.raises(InvalidLicense):
             service.manage(db, "local", "orders")
         db.rollback()
         assert len(service.pending_orders(db, row)) == 2
-        assert service.status(db, "local")["plan"] == "FREE"
+        assert service.status(db, "local")["plan"] == "TRIAL"
         now = int(time.time())
         response["license"] = _token(signing_key, fingerprint=fingerprint(), iat=now, exp=now + 300,
                                      subscriptionExpiresAt=now + 300)

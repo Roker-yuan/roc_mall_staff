@@ -1,3 +1,5 @@
+import { taskAlerts } from './taskAlerts';
+import { draftPath, useDrafts } from '../SessionDrafts';
 import {
   useCallback,
   useEffect,
@@ -143,8 +145,6 @@ const SCHEDULE_WEEKDAY_LABELS = ['周一', '周二', '周三', '周四', '周五
 const ENTERPRISE_SIDEBAR_STORAGE_KEY = 'ultrarag_enterprise_sidebar_expanded';
 const MISSING_MODEL_CONFIG_PATTERN = /missing_model_config|missing model config|没有默认模型配置|没有可用模型|模型配置不存在|模型未配置/i;
 const MODEL_CONFIGS_UPDATED_EVENT = 'ultrarag-enterprise-model-configs-updated';
-const ONBOARDING_SEEN_KEY = 'staffdeck_onboarding_guide_seen';
-const QUICK_START_SEEN_KEY = 'staffdeck_quick_start_guide_seen';
 
 function isMissingModelConfigurationError(value: unknown): boolean {
   if (value instanceof ApiError) {
@@ -296,6 +296,7 @@ export type UseChatSessionOptions = {
 };
 
 export function useChatSession(options: UseChatSessionOptions = {}) {
+  const drafts = useDrafts();
   const { anonymous = false } = options;
   const { t } = useI18n();
   const { sessionId, draftAgentId } = useParams<{ sessionId?: string; draftAgentId?: string }>();
@@ -387,7 +388,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
   const queuedTurnProcessingRef = useRef(false);
   const queuedTurnPreviewsRestoredRef = useRef(false);
   const sessionsInitializedRef = useRef(false);
-  const autoOpenedSessionIdsRef = useRef(new Set<string>());
+  const notifiedSessionIdsRef = useRef(new Set<string>());
   const loadErrorNoticeRef = useRef<Record<string, number>>({});
   const uploadControllersRef = useRef(new Map<string, AbortController>());
 
@@ -651,7 +652,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
 
   useEffect(() => {
     if (!invalidDraftAgentId) return;
-    notify.error('Cannot access this agent', {
+    notify.error('当前无法使用该员工，请重新选择', {
       id: `chat-invalid-draft-agent-${explicitDraftAgentId}`,
       duration: 3000,
     });
@@ -742,14 +743,6 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     window.addEventListener(MODEL_CONFIGS_UPDATED_EVENT, onModelConfigsUpdated);
     return () => window.removeEventListener(MODEL_CONFIGS_UPDATED_EVENT, onModelConfigsUpdated);
   }, [tenantId]);
-
-  useEffect(() => {
-    if (!auth || modelConfigsLoading || modelConfigsLoadError || selectedModelConfig) return;
-    const onboardingSeen = window.localStorage.getItem(ONBOARDING_SEEN_KEY);
-    const quickStartSeen = window.localStorage.getItem(QUICK_START_SEEN_KEY);
-    if (!onboardingSeen || !quickStartSeen) return;
-    setModelSetupOpen(true);
-  }, [auth, modelConfigsLoadError, modelConfigsLoading, selectedModelConfig]);
 
   const toggleTrace = useCallback((turnId: string, isExpanded = false) => {
     if (isExpanded) {
@@ -1077,17 +1070,13 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
           ...rows,
         ]);
         if (!initialized) return;
-        const newScheduledSession = rows.find((row) => (
+        const newIds = rows.filter((row) => (
           !previousIds.has(row.id)
           && isScheduledSession(row)
-          && !autoOpenedSessionIdsRef.current.has(row.id)
-        ));
-        if (!newScheduledSession) return;
-        autoOpenedSessionIdsRef.current.add(newScheduledSession.id);
-        if (!input.trim()) {
-          getSlot(newScheduledSession.id);
-          navigate(chatSessionPath(newScheduledSession.id));
-        }
+          && !notifiedSessionIdsRef.current.has(row.id)
+        )).map((row) => row.id);
+        newIds.forEach((id) => notifiedSessionIdsRef.current.add(id));
+        taskAlerts(newIds, tenantId, userId, navigate);
       })
       .catch((error) => {
         notifyRequestError('sessions', error, '会话加载失败');
@@ -1095,7 +1084,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       .finally(() => {
         setSessionsLoading(false);
       });
-  }, [getSlot, input, navigate, notifyRequestError, tenantId, userId]);
+  }, [navigate, notifyRequestError, tenantId, userId]);
 
   const handleMissingSession = useCallback((id: string) => {
     forgetMissingSession(id);
@@ -3170,7 +3159,6 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     if (sessionsLoading) return;
     if (modelConfigsLoading || modelConfigsLoadError) return;
     if (!selectedModelConfig) {
-      if (canConfigureModels) setModelSetupOpen(true);
       return;
     }
     const queuedSession = sessions.find((item) => item.id === nextTurn.conversationId);
@@ -3238,14 +3226,16 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     navigate(chatSessionPath(id));
   }, [navigate]);
 
-  const openDraftForAgent = useCallback((agentId: string) => {
+  const openDraftForAgent = useCallback((agentId: string, prompt?: string) => {
     if (!agentId) return;
     setSelectedAgentId(agentId);
     persistChatSessionAgentFilter(agentId);
     persistSharedAgentScope(agentId, userId);
     emitAgentScopeChange(agentId);
-    navigate(`${CHAT_BASE_PATH}/draft/${encodeURIComponent(agentId)}`);
-  }, [navigate, persistChatSessionAgentFilter, userId]);
+    const path = draftPath(agentId);
+    if (prompt) drafts.write(path, prompt);
+    navigate(path);
+  }, [drafts, navigate, persistChatSessionAgentFilter, userId]);
 
   const openGallery = useCallback(() => {
     navigate('/workspace/gallery');

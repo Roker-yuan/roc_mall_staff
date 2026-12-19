@@ -1957,6 +1957,55 @@ def reply_human_handoff(
     return human_handoff_read(row)
 
 
+@router.put("/messages/{message_id}/result")
+def save_result(
+    message_id: str,
+    saved: bool = Query(...),
+    tenant_id: str = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+) -> dict:
+    _ensure_request_tenant(tenant_id, current_user)
+    message = _get_feedback_target_message(db, tenant_id, current_user.id, message_id)
+    metadata = dict(message.metadata_json or {})
+    if saved:
+        metadata.setdefault("result_saved_at", utc_now().isoformat())
+    else:
+        metadata.pop("result_saved_at", None)
+    message.metadata_json = metadata
+    db.add(message)
+    db.commit()
+    return {"saved": saved}
+
+
+@router.get("/results")
+def list_results(
+    tenant_id: str = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+) -> list[dict]:
+    _ensure_request_tenant(tenant_id, current_user)
+    saved_at = Message.metadata_json["result_saved_at"].as_string()
+    rows = db.exec(
+        select(Message, ChatSession.title)
+        .join(ChatSession, ChatSession.id == Message.session_id)
+        .where(
+            ChatSession.tenant_id == tenant_id,
+            ChatSession.user_id == current_user.id,
+            Message.tenant_id == tenant_id,
+            Message.role == "assistant",
+            saved_at.is_not(None),
+        )
+        .order_by(saved_at.desc(), Message.id.desc())
+        .limit(100)
+    ).all()
+    return [
+        {"id": message.id, "title": title or "员工回复", "session": message.session_id,
+         "time": message.metadata_json["result_saved_at"], "detail": message_read(message).content}
+        for message, title in rows
+    ]
+
+
 @router.post("/messages/{message_id}/feedback")
 def upsert_message_feedback(
     message_id: str,

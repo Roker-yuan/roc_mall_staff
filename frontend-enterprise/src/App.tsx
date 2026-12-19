@@ -39,6 +39,7 @@ import {
 import AccountsPage from "./pages/AccountsPage";
 import AgentsPage from "./pages/AgentsPage";
 import ChannelsPage from "./pages/ChannelsPage";
+import { SessionDrafts } from "./pages/SessionDrafts";
 import ChatPage from "./pages/chat/ChatPage";
 import ChatGalleryPage from "./pages/chat/ChatGalleryPage";
 import DashboardPage from "./pages/dashboard/DashboardPage";
@@ -55,6 +56,7 @@ import OpenPlatformPage from "./pages/OpenPlatformPage";
 import SkillsPage from "./pages/SkillsPage";
 import ShopSyncPage from "./pages/ShopSyncPage";
 import ShopMcpSettings from "./pages/ShopMcpSettings";
+import Membership from "./pages/Membership";
 import GeneralSettings from "./pages/GeneralSettings";
 import {
   ScheduledTaskEditPage,
@@ -674,6 +676,7 @@ function Shell({
                   )
                 }
               />
+              <Route path={EnterpriseRoute.Membership} element={<Membership />} />
               <Route path={EnterpriseRoute.Settings} element={<GeneralSettings />} />
               <Route
                 path={EnterpriseRoute.ShopSync}
@@ -909,10 +912,10 @@ function AuthedApp({
 }) {
   const location = useLocation();
   if (location.pathname === "/") {
-    return <Navigate to={EnterpriseRoute.Gallery} replace />;
+    return <Navigate to={EnterpriseRoute.Workspace} replace />;
   }
   if (location.pathname === "/chat" || location.pathname === "/chat/") {
-    return <Navigate to={EnterpriseRoute.Gallery} replace />;
+    return <Navigate to={EnterpriseRoute.Workspace} replace />;
   }
   if (location.pathname.startsWith("/chat/draft/")) {
     const nextPath = location.pathname.replace(/^\/chat/, EnterpriseRoute.Chat);
@@ -923,7 +926,7 @@ function AuthedApp({
     return <Navigate to={`${nextPath}${location.search}`} replace />;
   }
   if (location.pathname === "/enterprise/chat" || location.pathname === "/enterprise/chat/") {
-    return <Navigate to={EnterpriseRoute.Gallery} replace />;
+    return <Navigate to={EnterpriseRoute.Workspace} replace />;
   }
   if (location.pathname.startsWith("/enterprise/chat/draft/")) {
     const nextPath = location.pathname.replace(/^\/enterprise\/chat/, EnterpriseRoute.Chat);
@@ -938,8 +941,12 @@ function AuthedApp({
       <Routes>
         <Route
           path="/workspace"
-          element={<Navigate to="/workspace/gallery" replace />}
+          element={<ChatGalleryPage />}
         />
+        <Route path={EnterpriseRoute.Tasks} element={<ChatGalleryPage />} />
+        <Route path={EnterpriseRoute.Video} element={<ChatGalleryPage />} />
+        <Route path={EnterpriseRoute.Results} element={<ChatGalleryPage />} />
+        <Route path={EnterpriseRoute.Messages} element={<ChatGalleryPage />} />
         <Route path="/workspace/gallery" element={<ChatGalleryPage />} />
         <Route path="/workspace/chat" element={<ChatPage />} />
         <Route
@@ -1004,7 +1011,9 @@ export default function App() {
             path="/*"
             element={
               auth && !authChecked ? null : auth ? (
-                <AuthedApp auth={auth} onLogout={logout} />
+                <SessionDrafts key={JSON.stringify([auth.user.tenant_id, auth.user.id])}>
+                  <AuthedApp auth={auth} onLogout={logout} />
+                </SessionDrafts>
               ) : (
                 <LoginPage onLogin={setAuth} />
               )

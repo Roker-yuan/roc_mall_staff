@@ -33,76 +33,19 @@ type QuickStartStep = {
 
 const STEPS: QuickStartStep[] = [
   {
-    title: "配置模型 API Key",
-    description: "模型是数字员工的大脑。点击「新建模型」，填写 Base URL、Model 和 API Key 即可接入。",
-    route: EnterpriseRoute.Models,
-    target: "models-create",
-    eventName: OPEN_MODEL_CREATE_EVENT,
+    title: "激活企业会员",
+    description: "首次激活符合条件的企业可体验团队版 14 天。会员中心也可以查看本机额度和到期时间。",
+    route: EnterpriseRoute.Workspace, target: "desk-brief",
   },
   {
-    title: "创建你的数字员工",
-    description: "在这里新建数字员工，绑定模型、知识库、技能与 SOP，它就正式上岗了。",
-    route: EnterpriseRoute.Agents,
-    target: "route-/enterprise/agents",
-    side: "right",
+    title: "交办第一份工作",
+    description: "选择员工和任务模板，核对要求后再发送。还没有店铺数据时，可以先上传一张表格。",
+    route: EnterpriseRoute.Workspace, target: "desk-brief",
   },
   {
-    title: "开放广场 · 共享与复用",
-    description: "汇集可共享的 SOP、知识库、技能和工具，新建数字员工时可以直接复制作为起点。",
-    route: EnterpriseRoute.Platform,
-    target: "route-/enterprise/platform",
-    side: "right",
-  },
-  {
-    title: "员工档案 · 一目了然",
-    description: "查看数字员工的基本信息、能力配置和工作情况，像翻真人员工的档案一样。",
-    route: EnterpriseRoute.Dashboard,
-    target: "route-/enterprise/dashboard",
-    side: "right",
-  },
-  {
-    title: "定时任务 · 主动干活",
-    description: "设置周期任务，数字员工到点自动执行，比如每天早上生成日报。",
-    route: EnterpriseRoute.ScheduledTasks,
-    target: "route-/enterprise/scheduled-tasks",
-    side: "right",
-  },
-  {
-    title: "记忆 · 越用越懂你",
-    description: "数字员工会记住对话中的关键信息，越用越了解你的业务和习惯。",
-    route: EnterpriseRoute.Memories,
-    target: "route-/enterprise/memories",
-    side: "right",
-  },
-  {
-    title: "知识库 · 沉淀业务知识",
-    description: "上传文档自动沉淀为结构化知识，回答自带出处，业务口径始终一致。",
-    route: EnterpriseRoute.Knowledge,
-    target: "route-/enterprise/knowledge",
-    side: "right",
-  },
-  {
-    title: "技能 · 扩展它会做的事",
-    description: "这里是通用技能（Skills），扩展数字员工会做的事，支持从 GitHub 等开源社区直接导入。",
-    route: EnterpriseRoute.GeneralSkills,
-    target: "route-/enterprise/general-skills",
-    side: "right",
-  },
-  {
-    title: "SOP · 流程型技能",
-    description: "SOP 是流程型技能：数字员工按步骤执行业务流程，可打断、可恢复，比固定的 workflow 更灵活。一句话描述需求，即可快速生成 SOP。",
-    route: EnterpriseRoute.Skills,
-    target: "route-/enterprise/skills",
-    side: "right",
-  },
-  {
-    title: "去对话端开始协作",
-    description: "一切就绪！去对话端选择数字员工开始对话",
-    route: EnterpriseRoute.Skills,
-    target: "open-chat",
-    side: "right",
-    nextLabel: "开始对话",
-    nextRoute: EnterpriseRoute.Gallery,
+    title: "跟进进度和成果",
+    description: "在任务中心查看执行记录。对话中的回复可以点书签保存，采集报表可以直接下载。",
+    route: EnterpriseRoute.Workspace, target: "desk-stats",
   },
 ];
 
@@ -111,10 +54,6 @@ function findVisibleTarget(targetName: string) {
     const rect = element.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   });
-}
-
-function findStepTarget(step: QuickStartStep) {
-  return findVisibleTarget(step.target) || (step.fallbackTarget ? findVisibleTarget(step.fallbackTarget) : undefined);
 }
 
 export default function QuickStartGuide({ isAdmin }: { isAdmin: boolean }) {
@@ -160,14 +99,9 @@ export default function QuickStartGuide({ isAdmin }: { isAdmin: boolean }) {
   }
 
   function runAction() {
-    const current = steps[step];
-    navigate(current.route);
-    const eventName = current.eventName;
-    if (eventName) {
-      window.setTimeout(() => window.dispatchEvent(new Event(eventName)), 0);
-    } else {
-      window.setTimeout(() => findStepTarget(current)?.click(), 50);
-    }
+    finish();
+    if (isAdmin) navigate(EnterpriseRoute.Membership);
+    else document.querySelector<HTMLTextAreaElement>('[data-guide-target="desk-brief"] textarea')?.focus();
   }
 
   const current = steps[step];
@@ -262,7 +196,7 @@ export default function QuickStartGuide({ isAdmin }: { isAdmin: boolean }) {
               onClick={step === 0 ? runAction : goPrev}
               className="h-[34px] min-w-[100px] rounded-[10px] border-[0.5px] border-[#6d6d6d] bg-black/20 px-[20px] text-[14px] leading-[22px] font-normal whitespace-nowrap text-white hover:bg-white/10 hover:text-white"
             >
-              {step === 0 ? "立即添加" : "上一步"}
+              {step === 0 ? (isAdmin ? "会员中心" : "去交办") : "上一步"}
             </Button>
             <Button
               onClick={goNext}

@@ -11,6 +11,7 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.db.models import AgentModelBinding, ModelConfig, User, utc_now
+from app.licensing.relay import PROVIDER as RELAY_PROVIDER, fetch_relay
 from app.llm import LLMClient, LLMError
 from app.llm.model_config_resolver import resolve_model_config_for_verification
 from app.llm.model_protocols import (
@@ -67,7 +68,7 @@ def model_config_read(row: ModelConfig) -> ModelConfigRead:
         provider=row.provider,
         api_protocol=row.api_protocol,
         base_url=row.base_url,
-        api_key_masked=mask_secret(api_key),
+        api_key_masked="云端托管" if row.provider == RELAY_PROVIDER else mask_secret(api_key),
         model=row.model,
         temperature=row.temperature,
         max_output_tokens=row.max_output_tokens,
@@ -94,6 +95,26 @@ def list_model_configs(
     ensure_tenant(db, tenant_id)
     rows = db.exec(select(ModelConfig).where(ModelConfig.tenant_id == tenant_id)).all()
     return [model_config_read(row) for row in rows]
+
+
+@router.post("/relay", response_model=ModelConfigRead, dependencies=[Depends(require_tenant_admin)])
+def sync_relay(tenant_id: str = Query(...), db: Session = Depends(get_session)) -> ModelConfigRead:
+    ensure_tenant(db, tenant_id)
+    grant = fetch_relay(db, tenant_id)
+    row = db.get(ModelConfig, grant["id"])
+    if row is None:
+        row = ModelConfig(
+            id=grant["id"], tenant_id=tenant_id, provider=RELAY_PROVIDER,
+            name=f'套餐 · {grant["provider"]} · {grant["model"]}',
+            model=grant["model"], base_url=grant["endpoint"], api_key_encrypted="",
+            is_default=False, enabled=False, trust_status="unverified",
+        )
+        db.add(row)
+        _commit_or_conflict(db)
+        db.refresh(row)
+    elif row.tenant_id != tenant_id or row.provider != RELAY_PROVIDER:
+        raise HTTPException(409, "MODEL_CONFIG_CONFLICT")
+    return model_config_read(row)
 
 
 @router.post("", response_model=ModelConfigRead)
@@ -165,6 +186,8 @@ def update_model_config(
 ) -> ModelConfigRead:
     ensure_tenant_admin(request.tenant_id, current_user)
     row = _get_model_config(db, request.tenant_id, config_id)
+    if row.provider == RELAY_PROVIDER:
+        raise HTTPException(409, "套餐模型由云端管理")
     protocol = resolve_api_protocol(request.api_protocol, request.provider) if (
         request.api_protocol is not None or request.provider is not None
     ) else ModelApiProtocol(row.api_protocol)
@@ -298,6 +321,7 @@ def test_model_config(
                 raise LLMError("MODEL_VERIFICATION_DEADLINE_EXCEEDED")
             probe_config = replace(
                 config,
+                max_output_tokens=_verification_probe_tokens(config.api_protocol, capability_id, max_tokens),
                 timeout_seconds=min(probe_timeout, remaining),
             )
             probe_client = LLMClient(probe_config)
@@ -345,6 +369,8 @@ def test_model_config(
             row.enabled = True
             row.is_default = True
             activated = True
+        elif row.provider == RELAY_PROVIDER:
+            row.enabled = True
         db.add(row)
         try:
             db.commit()

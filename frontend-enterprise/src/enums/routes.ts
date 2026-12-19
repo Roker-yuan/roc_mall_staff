@@ -1,5 +1,9 @@
 export enum EnterpriseRoute {
   Workspace = '/workspace',
+  Video = '/workspace/video',
+  Tasks = '/workspace/tasks',
+  Results = '/workspace/results',
+  Messages = '/workspace/messages',
   Chat = '/workspace/chat',
   Platform = '/enterprise/platform',
   Gallery = '/workspace/gallery',
@@ -17,5 +21,6 @@ export enum EnterpriseRoute {
   ShopSync = '/enterprise/shop-sync',
   ShopMcp = '/enterprise/shop-sync/mcp',
   Models = '/enterprise/models',
+  Membership = '/enterprise/membership',
   Settings = '/enterprise/settings',
 }

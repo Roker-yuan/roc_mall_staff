@@ -99,3 +99,21 @@ def test_gitcode_mirror_sync_and_attachment_verification(monkeypatch, tmp_path, 
     sync.sync_gitcode(source, files)
     assert operations == ["/sync_remote_mirror", "/releases"]
     assert len(release["assets"]) == 2
+
+
+def test_download_and_verify_new_cache(monkeypatch, tmp_path, source):
+    from contextlib import contextmanager
+
+    for asset in source["assets"]:
+        asset["browser_download_url"] = asset["name"]
+
+    @contextmanager
+    def stream(method, url, **kwargs):
+        yield sync.httpx.Response(200, content=(tmp_path / url).read_bytes(),
+                                  request=sync.httpx.Request(method, "https://example.org/"))
+
+    monkeypatch.setattr(sync.httpx, "stream", stream)
+    cache = tmp_path / "cache"
+    files = sync.prepare(source, cache)
+    assert len(files) == 2
+    assert all(path.read_bytes() == (tmp_path / name).read_bytes() for name, (path, _) in files.items())

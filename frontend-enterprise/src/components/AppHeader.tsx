@@ -1,16 +1,19 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api } from '@/api/client';
+import { plans, type Subscription } from '@/lib/subscription';
 import { useAccountAvatar } from '@/hooks/use-account-avatar';
 
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
 import IconLogout from '../assets/icons/logout.svg?react';
-import { ChevronsUpDown, Plug, Settings2 } from 'lucide-react';
+import { ChevronsUpDown, CreditCard, Plug, Settings2 } from 'lucide-react';
 import { EnterpriseRoute } from '../enums/routes';
 import IconGlobe from '../assets/icons/globe.svg?react';
 import IconModels from '../assets/icons/sys-models.svg?react';
@@ -41,6 +44,27 @@ export type AppHeaderProps = {
   onNavigate?: (route: string) => void;
 };
 
+function SubscriptionSummary({ tenant }: { tenant: string }) {
+  const [info, setInfo] = useState<Subscription | null>();
+  useEffect(() => {
+    let active = true;
+    api.get<Subscription>(`/api/enterprise/subscription?tenant_id=${encodeURIComponent(tenant)}`)
+      .then(data => { if (active) setInfo(data); })
+      .catch(() => { if (active) setInfo(null); });
+    return () => { active = false; };
+  }, [tenant]);
+
+  const label = info === undefined ? '正在读取订阅…' : !info ? '订阅信息暂不可用'
+    : info.state === 'disabled' ? '本地模式' : info.state === 'unbound' ? '企业未激活'
+    : info.state === 'expired' ? '订阅已到期' : info.state === 'invalid' ? '授权待更新' : info.plan && plans[info.plan];
+  return <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs">
+    <span className="font-medium text-primary">{label}</span>
+    {!!info?.expires_at && <span className="text-[#687985]">
+      {new Date(info.expires_at * 1000).toLocaleDateString('zh-CN')} 到期
+    </span>}
+  </div>;
+}
+
 /**
  * Global page header. The right side shows a user avatar button whose dropdown
  * holds the logout action; the left side is provided per-page via the `left`
@@ -62,6 +86,7 @@ function AccountMenu({
 }: AppHeaderProps) {
   const { user, displayName, initial, safeAvatarUrl } = useAccountAvatar();
   const isAdmin = user?.role === 'admin';
+  const username = user?.username || userName || displayName;
   const leftContent = left ?? (
     (title !== undefined || description !== undefined) ? (
       <div className="flex min-h-[40px] flex-col justify-center gap-[4px]">
@@ -93,13 +118,24 @@ function AccountMenu({
                   (initial ?? '--')
                 )}
               </span>
-              {accountOnly && <span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden"><span title={displayName || userName} className="block truncate text-[13px] font-semibold text-[#263e47]">{displayName || userName}</span><span className="mt-0.5 block truncate text-[11px] text-[#849198]">{isAdmin ? '管理员' : '成员'}{user?.username && ` · @${user.username}`}</span></span>}
+              {accountOnly && <span title={username} className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[#263e47] group-data-[collapsible=icon]:hidden">{username}</span>}
               <ChevronsUpDown className="size-3.5 shrink-0 text-[#8b999f] group-data-[collapsible=icon]:hidden" />
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="start" side="top" sideOffset={10}
               className="w-60 rounded-xl border border-[#e2e9ec] bg-white p-1.5 shadow-[0_8px_32px_-8px_rgba(24,48,57,0.18)] ring-0 [--accent:#f1f6f6] [--accent-foreground:#1c3039]"
             >
+              {user && <DropdownMenuLabel className="mb-1 border-b border-[#edf1f3] px-3 py-3">
+                <div className="flex items-center gap-2">
+                  <span title={displayName} className="min-w-0 flex-1 truncate text-sm font-semibold text-[#263e47]">{displayName}</span>
+                  <span className="shrink-0 text-[#687985]">{isAdmin ? '管理员' : '成员'}</span>
+                </div>
+                {isAdmin && <SubscriptionSummary key={user.tenant_id} tenant={user.tenant_id} />}
+              </DropdownMenuLabel>}
+              <DropdownMenuItem
+                onSelect={() => onNavigate ? onNavigate(EnterpriseRoute.Membership) : window.location.assign(EnterpriseRoute.Membership)}
+                className="h-10 cursor-pointer gap-3 rounded-lg px-3 text-[13px] font-medium text-[#263e47]"
+              ><CreditCard className="size-4 text-[#70848c]" />会员中心</DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => onNavigate ? onNavigate(EnterpriseRoute.Settings) : window.location.assign(EnterpriseRoute.Settings)}
                 className="h-10 cursor-pointer gap-3 rounded-lg px-3 text-[13px] font-medium text-[#263e47]"

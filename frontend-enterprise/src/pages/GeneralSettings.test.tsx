@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { setEnterpriseAuthSession } from '@/auth';
 import { api } from '@/api/client';
 import { I18nProvider } from '@/i18n';
 import { useWorkspacePreferences } from '@/lib/workspace-preferences';
@@ -25,6 +26,17 @@ async function choose(user: ReturnType<typeof userEvent.setup>, label: string, o
   await user.keyboard('{Enter}');
   await user.click(await screen.findByRole('option', { name: option }));
 }
+
+it('管理员的通用设置保留基本信息，不加载会员订阅', async () => {
+  setEnterpriseAuthSession({ token: 'fixture-token', user: {
+    id: 'user', username: 'fixture', tenant_id: 'tenant', role: 'admin',
+  } });
+  setup();
+  expect(await screen.findByRole('heading', { name: '基本信息' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '工作偏好' })).toBeTruthy();
+  expect(screen.queryByText('订阅信息')).toBeNull();
+  expect(api.get).not.toHaveBeenCalledWith(expect.stringContaining('/api/enterprise/subscription'));
+});
 
 it('persists date and pagination choices across reopen and resets defaults', async () => {
   HTMLElement.prototype.scrollIntoView = vi.fn();

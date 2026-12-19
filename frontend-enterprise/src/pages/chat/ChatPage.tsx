@@ -1,4 +1,6 @@
-import { type CSSProperties } from 'react';
+import { useDrafts } from '../SessionDrafts';
+import { useLocation } from 'react-router-dom';
+import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 
 import AppSidebar from '@/components/AppSidebar';
 import { SidebarProvider } from '@/components/ui/sidebar';
@@ -14,6 +16,18 @@ import ChatDialogs from './components/ChatDialogs';
 
 export default function ChatPage() {
   const chat = useChatSession();
+  const location = useLocation();
+  const drafts = useDrafts();
+  const currentKey = useRef('');
+  useLayoutEffect(() => {
+    const path = location.pathname;
+    if (currentKey.current !== path) {
+      currentKey.current = path;
+      chat.setInput(drafts.read(path));
+      return;
+    }
+    drafts.write(path, chat.input);
+  }, [drafts, location.pathname, chat.input, chat.setInput]);
 
   return (
     <SidebarProvider

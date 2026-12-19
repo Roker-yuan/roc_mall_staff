@@ -1,0 +1,135 @@
+/* Scoped to the video editor frame in the Windows workspace. */
+html:root {
+  color-scheme: light;
+  --background: #fafbfc;
+  --foreground: #172f3b;
+  --card: #fff;
+  --popover: #fff;
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --primary: #0f766e;
+  --primary-foreground: #fff;
+  --brand: var(--primary);
+  --brand-foreground: #fff;
+  --link: var(--primary);
+  --border: #e1e8ed;
+  --input: #cfdbe1;
+  --muted: #eff4f6;
+  --secondary: var(--muted);
+  --secondary-foreground: #374e5c;
+  --muted-foreground: #5c7080;
+  --accent: #e3f3ef;
+  --accent-foreground: #115e59;
+  --ring: var(--primary);
+  --sidebar: #fff;
+  --sidebar-border: var(--border);
+  --sidebar-accent: var(--accent);
+  --sidebar-foreground: var(--foreground);
+  --radius: 12px;
+}
+body { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+div:has(> aside.cf-shell-side) { flex-direction: column; }
+aside.cf-shell-side {
+  display: flex;
+  z-index: 30;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  height: auto;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.cf-shell-side > .cf-shell-brand,
+.cf-shell-side .cf-shell-section,
+.cf-shell-side > div:last-child > div:last-child,
+.cf-shell-side + div > header:has(a[href="/start"]),
+body:has(.cf-shell-nav[href="/projects"][aria-current="page"]) main > div:first-child > a[href="/project/new"] {
+  display: none;
+}
+.cf-shell-side > nav, .cf-shell-side > nav > div, .cf-shell-side > div:last-child {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+}
+.cf-shell-side > nav { overflow-x: auto; scrollbar-width: thin; min-width: 0; }
+.cf-shell-side > nav > div, .cf-shell-side > div:last-child { flex-shrink: 0; }
+.cf-shell-side > div:last-child > * { margin: 0; }
+.cf-shell-side > div:last-child > div[title] button { padding: 5px 9px; }
+.cf-shell-side > div:last-child > a, .cf-shell-side > div:last-child button {
+  font-size: 12px;
+  gap: 5px;
+  padding-inline: 8px;
+}
+.cf-shell-side .cf-shell-nav {
+  min-height: 46px;
+  gap: 6px;
+  padding: 0 10px;
+  margin: 0;
+  border-radius: 0;
+}
+.cf-shell-side .cf-shell-nav[data-collapsed=true]::after { content: attr(aria-label); }
+.cf-shell-side .cf-shell-nav[aria-current=page] { background: transparent; font-weight: 600; }
+.cf-shell-side .cf-shell-nav[aria-current=page]::before {
+  inset: auto 10px 0;
+  width: auto;
+  height: 3px;
+}
+.grid-bg main h1 { font-size: 20px; }
+.grid-bg .glass-card.card-hover:hover { border-color: #80bcb4; box-shadow: 0 4px 14px #123d400a; }
+@media (max-width: 980px) {
+  aside.cf-shell-side { flex-wrap: wrap; padding: 0 10px; }
+  .cf-shell-side > nav { flex-basis: 100%; }
+  .cf-shell-side > div:last-child { margin-left: auto; padding: 4px 0; }
+  .cf-shell-side .cf-shell-nav { min-height: 38px; }
+}
+
+/* Project library and finished videos */
+.zh-library-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.zh-library-controls :is(select, input), .grid-bg main > div:has(.zh-library-controls) > input {
+  height: 34px;
+  background: white;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  padding-inline: 10px;
+  color: var(--foreground);
+}
+.zh-library-controls select { min-width: 112px; }
+.zh-library-controls input { width: min(320px, 72vw); }
+.zh-library-controls button { color: var(--primary); cursor: pointer; }
+.zh-library-controls :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+main > div:has(.zh-library-controls) + p.text-xs { display: none; }
+.grid-bg .glass-card[data-zh-filtered] { display: none; }
+.grid-bg .glass-card[data-zh-step] { padding: 0; box-shadow: none; }
+.grid-bg .glass-card[data-zh-step]:focus-within { outline: 2px solid var(--primary); }
+.grid-bg .glass-card[data-zh-step] a:has(.zh-resume) {
+  display: block;
+  position: relative;
+  padding-bottom: 42px;
+}
+.zh-resume {
+  position: absolute;
+  bottom: 12px;
+  left: 16px;
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 13px;
+}
+.glass-card a:hover .zh-resume { text-decoration: underline; }
+.glass-card [data-slot="card-content"]:has(.zh-resume) { position: relative; }
+.glass-card a:has(.zh-resume) + div { position: absolute; right: 0; bottom: 0; }
+.glass-card[data-zh-step] button:focus-visible { opacity: 1; }
+.glass-card[data-zh-step] a[title][href*="download=1"] { color: var(--primary); background: var(--accent); }
+body:has(.cf-shell-nav[href="/projects"][aria-current="page"]) .grid-bg {
+  min-height: 0;
+}

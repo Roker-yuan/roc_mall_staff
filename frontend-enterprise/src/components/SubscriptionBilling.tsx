@@ -5,7 +5,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogT
 
 const labels = { PRO: '专业版', TEAM: '团队版', ENTERPRISE: '企业版' };
 const channels = { alipay: '支付宝', wxpay: '微信支付' };
-const states = { PENDING: '待付款', EXPIRED: '已过期', PAID: '已付款' };
+const states = { PENDING: '待付款', EXPIRED: '已过期', PAID: '已付款', REFUNDING: '退款处理中', REFUNDED: '已退款', ACTIVATING: '已付款，等待开通，请勿重复支付' };
 type Offer = { planCode: keyof typeof labels; days: number; amountFen: number };
 type Channel = keyof typeof channels;
 type Order = Offer & {
@@ -69,6 +69,12 @@ export default function SubscriptionBilling({ tenant, plan, onClose, onPaid }: P
       setNotice('付款已确认，本机授权已更新。');
       return;
     }
+    if (result.order.status !== 'PENDING') {
+      setTicket(undefined);
+      await refresh();
+      setNotice(states[result.order.status]);
+      return;
+    }
     if (!result.url || new URL(result.url).protocol !== 'https:') throw new Error('无法获取安全的支付链接');
     const image = await QRCode.toDataURL(result.url, { width: 330, margin: 4, errorCorrectionLevel: 'M' });
     setTicket({ order: result.order, image });
@@ -94,6 +100,9 @@ export default function SubscriptionBilling({ tenant, plan, onClose, onPaid }: P
     } else if (order?.status === 'EXPIRED') {
       setTicket(undefined);
       setNotice('支付链接已过期。若已扣款，请联系管理员核对订单。');
+    } else if (order && order.status !== 'PENDING') {
+      setTicket(undefined);
+      setNotice(states[order.status]);
     } else if (!automatic) {
       setNotice('暂未收到付款确认。若已扣款，请稍后刷新，避免重复支付。');
     }
@@ -122,7 +131,8 @@ export default function SubscriptionBilling({ tenant, plan, onClose, onPaid }: P
     });
   }
 
-  const canBuy = (offer: Offer) => !plan || plan === 'FREE' || plan === 'TRIAL' || plan === offer.planCode;
+  const canBuy = (offer: Offer) => !data?.orders.some(item => item.status === 'ACTIVATING')
+    && (!plan || plan === 'TRIAL' || plan === offer.planCode);
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
       <DialogHeader>

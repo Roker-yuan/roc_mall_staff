@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 from app.config import get_settings
 from app.db.models import CloudBinding, PendingSubscriptionOrder, utc_now
 from app.licensing.client import CloudClient, CloudError, fingerprint
-from app.licensing.license import InvalidLicense, verify_license
+from app.licensing.license import InvalidLicense, SubscriptionExpired, verify_license
 from app.licensing.quota import claims_for, usage
 
 # A refresh cookie rotates on use. Serialize changes across API and worker threads.
@@ -27,6 +27,8 @@ def status(db: Session, tenant_id: str) -> dict:
               "device_name": row.device_name}
     try:
         claims = claims_for(row)
+    except SubscriptionExpired as exc:
+        return {**result, "state": "expired", "message": str(exc)}
     except InvalidLicense as exc:
         return {**result, "state": "invalid", "message": str(exc)}
     return {
@@ -40,6 +42,7 @@ def status(db: Session, tenant_id: str) -> dict:
 
 def issue(db: Session, client: CloudClient, row: CloudBinding, *, activate: bool = False,
           requested: dict[str, int] | None = None) -> None:
+    activate = activate or not row.device_id
     if requested is None:
         counts = usage(db, row.tenant_id)
         try:
@@ -62,29 +65,36 @@ def issue(db: Session, client: CloudClient, row: CloudBinding, *, activate: bool
         tenant_id=row.cloud_tenant_id, fingerprint=identity,
         device_id=None if activate else row.device_id,
     )
-    if claims.plan_code != "FREE":
-        row.trial_pending = False
+    row.trial_pending = False
     row.device_id = claims.device_id
     row.license_token = result["license"]
 
 
 def activate(db: Session, tenant_id: str, credentials) -> None:
     with binding_lock:
-        target = credentials.cloud_tenant_id
+        client = CloudClient(credentials.cloud_tenant_id)
+        client.login(credentials.username, credentials.password.get_secret_value(),
+                     credentials.captcha, credentials.uuid)
+        # Codes and numeric IDs must share the same binding and session identity.
+        target = client.tenant
         existing = db.get(CloudBinding, tenant_id)
         if existing and existing.cloud_tenant_id != target:
             raise CloudError("请先解绑当前企业")
         other = db.exec(select(CloudBinding).where(CloudBinding.cloud_tenant_id == target)).first()
         if other and other.tenant_id != tenant_id:
             raise CloudError("该企业已绑定其他本地工作区")
-        client = CloudClient(target)
-        client.login(credentials.username, credentials.password.get_secret_value(),
-                     credentials.captcha, credentials.uuid)
         row = existing or CloudBinding(tenant_id=tenant_id, cloud_tenant_id=target)
         row.device_name = credentials.device_name
         row.session_encrypted = client.encrypted_session()
-        with db.no_autoflush:
-            issue(db, client, row, activate=True)
+        current = client.request("GET", "/zheron/subscription/current")
+        if current.get("planCode") == "EXPIRED":
+            # Keep billing available without issuing a device credential.
+            row.device_id = row.device_id or ""
+            row.license_token = ""
+            row.trial_pending = False
+        else:
+            with db.no_autoflush:
+                issue(db, client, row, activate=True)
         db.add(row)
         db.commit()
 
@@ -133,6 +143,8 @@ def sync_orders(db: Session, client: CloudClient, row: CloudBinding, orders: lis
         state = states.get(watch.order_no)
         if state == "PAID":
             paid = True
+        elif state == "ACTIVATING":
+            continue
         elif state != "EXPIRED" and watch.created_at > utc_now() - timedelta(hours=1):
             continue
         finished.append(watch)
@@ -160,12 +172,5 @@ def manage(db: Session, tenant_id: str, action: str, device_id: str = "", *,
                     db.delete(watch)
                 db.delete(row)
         else:
-            if action == "trial":
-                current = client.request("GET", "/zheron/subscription/current")
-                if current["trialAvailable"]:
-                    client.request("POST", "/zheron/subscription/trial")
-                row.trial_pending = False
-                if current["trialAvailable"]:
-                    requested = {key: max(count, 1) for key, count in usage(db, tenant_id).items()}
             issue(db, client, row, requested=requested)
         db.commit()

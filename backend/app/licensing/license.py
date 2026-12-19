@@ -27,6 +27,10 @@ class ExpiredLicense(InvalidLicense):
     """An authentic credential has reached its offline deadline."""
 
 
+class SubscriptionExpired(ExpiredLicense):
+    """The subscription itself has ended."""
+
+
 class Entitlements(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     limits: dict[str, NonNegativeInt]
@@ -44,7 +48,7 @@ class LicenseClaims(BaseModel):
     tenant_id: str = Field(alias="tenantId", pattern=r"^[1-9][0-9]{0,18}$")
     device_id: str = Field(alias="deviceId", pattern=r"^[1-9][0-9]{0,18}$")
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
-    plan_code: Literal["FREE", "TRIAL", "PRO", "TEAM", "ENTERPRISE"] = Field(alias="planCode")
+    plan_code: Literal["TRIAL", "PRO", "TEAM", "ENTERPRISE"] = Field(alias="planCode")
     iat: NonNegativeInt
     exp: NonNegativeInt
     subscription_expires_at: NonNegativeInt = Field(alias="subscriptionExpiresAt")
@@ -95,11 +99,10 @@ def verify_license(
     current = int(time.time()) if now is None else now
     if claims.iat > current + 60 or not 0 < claims.exp - claims.iat <= OFFLINE_SECONDS:
         raise InvalidLicense("授权时间范围无效")
-    if claims.plan_code == "FREE":
-        if claims.subscription_expires_at != 0:
-            raise InvalidLicense("免费版凭证包含无效的订阅截止时间")
-    elif claims.exp > claims.subscription_expires_at:
+    if claims.exp > claims.subscription_expires_at:
         raise InvalidLicense("离线授权超出订阅有效期")
+    if current >= claims.subscription_expires_at:
+        raise SubscriptionExpired("订阅已到期，请购买套餐或兑换会员后继续使用")
     if current >= claims.exp:
         raise ExpiredLicense("离线授权已到期，请联网续签")
     return claims

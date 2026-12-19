@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from threading import Lock
 from urllib.parse import urlsplit
 
@@ -62,7 +63,8 @@ class CloudClient:
     def request(self, method: str, path: str, body=None):
         headers = {"Origin": self.origin}
         if path != "/auth/refresh":
-            headers["X-Tenant-Id"] = self.tenant
+            header = "X-Tenant-Code" if path == "/auth/login" and not self.tenant.isdigit() else "X-Tenant-Id"
+            headers[header] = self.tenant
         if self.access:
             headers["Authorization"] = "Bearer " + self.access
         if path == "/auth/refresh":
@@ -93,7 +95,8 @@ class CloudClient:
         self.sid = sid
         self.access = access
 
-    def login(self, username: str, password: str, captcha: str, uuid: str) -> None:
+    @staticmethod
+    def encrypted_password(password: str) -> str:
         settings = get_settings()
         try:
             key = load_der_public_key(base64.b64decode(settings.zheron_cloud_rsa_public_key))
@@ -102,14 +105,22 @@ class CloudClient:
             encrypted = key.encrypt(password.encode(), PKCS1v15())
         except ValueError as exc:
             raise CloudError("请检查云端登录公钥或密码长度") from exc
+        return base64.b64encode(encrypted).decode()
+
+    def login(self, username: str, password: str, captcha: str, uuid: str) -> None:
+        settings = get_settings()
         data = self.request("POST", "/auth/login", {
-            "username": username, "password": base64.b64encode(encrypted).decode(),
+            "username": username, "password": self.encrypted_password(password),
             "authType": "ACCOUNT", "clientId": settings.zheron_cloud_client_id,
             "captcha": captcha, "uuid": uuid,
         })
-        if not isinstance(data, dict) or str(data.get("tenantId")) != self.tenant:
+        tenant_id = str(data.get("tenantId")) if isinstance(data, dict) else ""
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", tenant_id) or (
+            self.tenant.isdigit() and tenant_id != self.tenant
+        ):
             raise CloudError("登录企业与所选企业不一致")
         self._authenticate(data)
+        self.tenant = tenant_id
 
     def encrypted_session(self) -> str:
         payload = [self.url, self.tenant, self.sid, self.refresh_cookie]

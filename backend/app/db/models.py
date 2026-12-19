@@ -35,7 +35,7 @@ class CloudBinding(SQLModel, table=True):
     license_token: str
     session_encrypted: str
     activated_at: datetime = Field(default_factory=utc_now)
-    trial_pending: bool = True
+    trial_pending: bool = False
 
 
 class PendingSubscriptionOrder(SQLModel, table=True):

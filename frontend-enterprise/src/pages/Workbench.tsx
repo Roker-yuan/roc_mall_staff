@@ -229,7 +229,7 @@ export default function Workbench({ chat, start }: Props) {
           : undefined,
         read<WorkItem[]>("员工回复", "/api/chat/results?" + query, []),
         admin && !messages
-          ? videoWork(tenant, controller.signal).catch(() => undefined)
+          ? videoWork(tenant, controller.signal, !home).catch(() => undefined)
           : undefined,
       ]);
       if (!live) return;
@@ -288,7 +288,7 @@ export default function Workbench({ chat, start }: Props) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(timer);
     };
-  }, [version, admin, query, user?.id, messages, tenant]);
+  }, [version, admin, query, user?.id, messages, tenant, home]);
 
   const needle = search.trim().toLowerCase();
   const matches = (value: string) => value.toLowerCase().includes(needle);
@@ -455,7 +455,7 @@ export default function Workbench({ chat, start }: Props) {
                 aria-label={item.title}
                 controls
                 preload="metadata"
-                crossOrigin="anonymous"
+                crossOrigin="use-credentials"
                 src={item.video.media}
               />
             )}
@@ -905,8 +905,8 @@ export default function Workbench({ chat, start }: Props) {
           {admin && filter.startsWith("视频") && (
             <p className="wd-help">
               {videoOnline
-                ? "来自本机共享视频库，项目和成片随源文件更新。"
-                : "本机视频库尚未连接。"}{" "}
+                ? "与视频创作中的项目和成片同步。"
+                : "视频库暂不可用。"}{" "}
               <Link className="text-teal-700" to={R.Video}>
                 进入视频创作 ›
               </Link>

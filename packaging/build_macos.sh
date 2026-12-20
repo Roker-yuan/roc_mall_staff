@@ -86,6 +86,13 @@ echo "==> [3/5] PyInstaller 打包（spec 在 macOS 下同时产出 ZHERON.app�
 cd "$REPO"
 APP="packaging/out/ZHERON.app"
 test -d "$APP" || { echo "PyInstaller 未产出 $APP"; exit 1; }
+(
+  cd video-engine
+  export NEXT_TELEMETRY_DISABLED=1
+  if [[ ! -d node_modules/next ]]; then npx --yes pnpm@10.33.0 install --frozen-lockfile; fi
+  npm run build
+  node bundle.cjs "../$APP/Contents/Resources/video-engine"
+)
 
 echo "==> [4/5] 附带 Python 运行时和抖店采集器"
 # 注意：runtime 必须放 Resources 而非 MacOS。放 MacOS 时 codesign 会把 runtime 里

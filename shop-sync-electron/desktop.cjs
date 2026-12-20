@@ -100,27 +100,6 @@ function run() {
       webPreferences,
     });
     const sameOrigin = (url) => URL.canParse(url) && new URL(url).origin === origin;
-    // Keep the editor's own preferences and standalone window untouched.
-    window.webContents.on("frame-created", (_, { frame }) => {
-      if (frame.parent !== window.webContents.mainFrame) return;
-      frame.on("dom-ready", async () => {
-        try {
-          if (frame.name !== "zheron-video-editor" || !sameOrigin(frame.parent.url)
-            || new URL(frame.parent.url).pathname !== "/workspace/video"
-            || !/^http:\/\/127\.0\.0\.1:\d+\//.test(frame.url) || sameOrigin(frame.url)) return;
-          const css = readFileSync(path.join(__dirname, "video-editor.css"), "utf8");
-          const library = readFileSync(path.join(__dirname, "video-library.js"), "utf8");
-          await frame.executeJavaScript(`(() => {
-            const style = document.createElement("style");
-            style.textContent = ${JSON.stringify(css)};
-            document.head.append(style);
-            ${library}
-          })()`);
-        } catch {
-          // Navigation may detach the frame while the stylesheet is loading.
-        }
-      });
-    });
     window.webContents.on("will-navigate", (event, url) => {
       if (!sameOrigin(url)) event.preventDefault();
     });

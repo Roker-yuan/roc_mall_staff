@@ -127,7 +127,7 @@ export default function EmployeeAvatarEditor({
             <div>
               <strong className="block text-sm text-foreground">{mode === 'upload' ? '自定义头像' : selected.label}</strong>
               <p className="mt-1 text-xs text-muted-foreground">
-                头像会显示在我的数字员工、数字员工档案页和对话端的员工选择中。
+                头像会显示在我的数字员工、数字员工档案页和新建对话的员工列表中。
               </p>
             </div>
           </div>

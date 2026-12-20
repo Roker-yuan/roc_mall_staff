@@ -1,18 +1,15 @@
 import { api } from "@/api/client";
 
 export type Connection = {
-  state: "offline" | "starting" | "database_error" | "ready";
+  state: "offline" | "starting" | "database_error" | "ready" | "busy" | "unavailable";
   port?: number;
-  can_launch?: boolean;
 };
 
-export function getConnection(tenant: string, launch = false) {
-  const url =
-    "/api/enterprise/clipforge/" +
-    (launch ? "launch" : "status") +
-    "?tenant_id=" +
-    encodeURIComponent(tenant);
-  return launch ? api.post<Connection>(url, {}) : api.get<Connection>(url);
+export async function getConnection(tenant: string, ensure = false) {
+  const url = (action: string) =>
+    "/api/enterprise/clipforge/" + action + "?tenant_id=" + encodeURIComponent(tenant);
+  const current = await api.get<Connection>(url("status"));
+  return ensure && current.state === "offline" ? api.post<Connection>(url("launch"), {}) : current;
 }
 
 export function originFor(connection: Connection) {
@@ -36,12 +33,12 @@ export async function createStoryboard(
   onProject: (id: string) => void,
 ) {
   const current = originFor(await getConnection(tenant));
-  if (!current || current !== origin) throw new Error("ClipForge 连接已变更，请重新连接后再创建。");
-  // Never forward the ZHERON bearer token or cookies to another application.
+  if (!current || current !== origin) throw new Error("视频服务连接已变更，请刷新后再创建。");
+  // Only the local engine session is needed. Never forward the workbench bearer token.
   async function post(path: string, body: object) {
     const response = await fetch(current + path, {
       method: "POST",
-      credentials: "omit",
+      credentials: "include",
       redirect: "error",
       referrerPolicy: "no-referrer",
       headers: { "Content-Type": "application/json" },

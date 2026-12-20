@@ -49,7 +49,7 @@ it("员工文案先预览，明确创建后仅调用本地建项和导入接口"
     base + "/api/project",
     base + "/api/project/clip-1/import-script",
   ]);
-  expect(post.mock.calls[1][1].credentials).toBe("omit");
+  expect(post.mock.calls[1][1].credentials).toBe("include");
   expect(post.mock.calls[1][1].headers).toEqual({ "Content-Type": "application/json" });
   expect(screen.getByTitle("视频编辑器").getAttribute("src")).toBe(base + "/project/clip-1/script");
 });
@@ -97,4 +97,13 @@ it("短视频运营回复只提取标记的口播，分镜说明不会读出来"
   expect((screen.getByLabelText("旁白文案") as HTMLTextAreaElement).value).toBe(
     "先放水果。再加水。",
   );
+});
+
+it("首次打开自动准备内置视频库，无需用户启动第二个程序", async () => {
+  vi.mocked(api.get).mockResolvedValueOnce({ state: "offline" });
+  vi.mocked(api.post).mockResolvedValueOnce(ready);
+  render(<SessionDrafts><VideoStudio tenant="demo" /></SessionDrafts>);
+  expect(await screen.findByTitle("视频编辑器")).toBeTruthy();
+  expect(api.post).toHaveBeenCalledWith("/api/enterprise/clipforge/launch?tenant_id=demo", {});
+  expect(screen.queryByText(/ClipForge/)).toBeNull();
 });

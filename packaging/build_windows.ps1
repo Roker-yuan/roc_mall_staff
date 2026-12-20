@@ -160,6 +160,26 @@ if ($ShopSyncEdition) {
   Set-Content -LiteralPath packaging\out\zheron\zheron-profile.txt -Value 'ZHERONShopSync' -Encoding ascii
 }
 
+if (-not $ShopSyncEdition) {
+  Write-Host "==> Bundle built-in video workspace"
+  Push-Location video-engine
+  try {
+    $env:NEXT_TELEMETRY_DISABLED = "1"
+    if (-not (Test-Path node_modules\next)) {
+      npx.cmd --yes pnpm@10.33.0 install --frozen-lockfile
+      Assert-NativeCommandSucceeded "Video engine dependency installation"
+    }
+    npm run build
+    Assert-NativeCommandSucceeded "Video engine build"
+    node bundle.cjs ..\packaging\out\zheron\video-engine
+    Assert-NativeCommandSucceeded "Video engine staging"
+    $check = Start-Process -FilePath "$Repo\packaging\out\zheron\zheron.exe" -ArgumentList '--check-video-engine' -WindowStyle Hidden -PassThru -Wait
+    if ($check.ExitCode -ne 0) { throw "Packaged video engine failed its startup check." }
+  } finally {
+    Pop-Location
+  }
+}
+
 if ($Portable) {
   Write-Host "==> [5/6] Build the portable ZIP"
   $archive = "packaging\out\ZHERON-windows-x64-portable.zip"

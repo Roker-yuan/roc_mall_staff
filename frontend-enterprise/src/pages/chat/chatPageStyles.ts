@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 
 // ---------------------------------------------------------------------------
 // Shared chat chrome (the sidebar itself now lives in the reusable AppSidebar
-// component; see AppSidebar.tsx `variant="chat"`).
+// component; see AppSidebar.tsx).
 // ---------------------------------------------------------------------------
 export const CHAT_ICON_BUTTON_CLASS =
   'inline-grid size-[30px] shrink-0 place-items-center rounded-[8px] border-0 bg-transparent p-0 text-[#757f9c] transition-colors hover:bg-[#f1f2f5] hover:text-[#18181a]';

@@ -421,7 +421,7 @@ it("任务中心可筛选视频草稿，草稿不计入进行中", async () => {
   expect(fetcher).toHaveBeenCalledWith(
     "http://127.0.0.1:51234/api/project",
     expect.objectContaining({
-      credentials: "omit",
+      credentials: "include",
       referrerPolicy: "no-referrer",
       redirect: "error",
     }),
@@ -433,6 +433,7 @@ it("成果仅预览对应项目的本机成片，不请求外部视频", async (
   const user = userEvent.setup();
   await user.click(await screen.findByText("视频成片"));
   await user.click(await screen.findByText("新品展示"));
+  expect(screen.getByLabelText("新品展示").getAttribute("crossorigin")).toBe("use-credentials");
   expect(screen.getByLabelText("新品展示").getAttribute("src")).toBe(
     "http://127.0.0.1:51234/api/output/demo/test.mp4",
   );

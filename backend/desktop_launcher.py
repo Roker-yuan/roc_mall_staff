@@ -662,6 +662,17 @@ def main(argv: list[str] | None = None) -> int:
     _redirect_logs_when_frozen()
 
     args = sys.argv[1:] if argv is None else argv
+    if args == ["--check-video-engine"]:
+        # Installer smoke check without starting the workbench, jobs or user library.
+        from app.video_engine import VideoEngine
+        engine = VideoEngine(import_existing=False)
+        with tempfile.TemporaryDirectory(prefix="zheron-video-check-") as scratch:
+            os.environ.update(ULTRARAG_DATA_DIR=scratch, APPDATA=scratch)
+            try:
+                result, _ = engine.connect("http://127.0.0.1", start=True)
+                return 0 if result["state"] == "ready" else 1
+            finally:
+                engine.stop()
     if sys.platform == "win32" and getattr(sys, "frozen", False):
         if args[:1] == ["--desktop-server"]:
             return _run_windows_desktop_server(Path(args[1]), int(args[2]))

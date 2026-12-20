@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -17,7 +17,7 @@ import {
   type EnterpriseAuthSession,
   type EnterpriseAuthUser,
 } from "./auth";
-import AppSidebar from "./components/AppSidebar";
+import AppSidebar, { EmployeeNavigation, employeeSection } from "./components/AppSidebar";
 import OnboardingGuide, { ONBOARDING_SEEN_KEY } from "./components/OnboardingGuide";
 import QuickStartGuide, {
   QUICK_START_COMPLETED_EVENT,
@@ -40,6 +40,8 @@ import AccountsPage from "./pages/AccountsPage";
 import AgentsPage from "./pages/AgentsPage";
 import ChannelsPage from "./pages/ChannelsPage";
 import { SessionDrafts } from "./pages/SessionDrafts";
+import { useChatSession } from "./pages/chat/useChatSession";
+import ChatDialogs from "./pages/chat/components/ChatDialogs";
 import ChatPage from "./pages/chat/ChatPage";
 import ChatGalleryPage from "./pages/chat/ChatGalleryPage";
 import DashboardPage from "./pages/dashboard/DashboardPage";
@@ -98,11 +100,10 @@ import {
   DIALOG_FOOTER_CLASS,
   DIALOG_PRIMARY_BUTTON_CLASS,
 } from "@/lib/enterprise-ui";
-import type { AgentProfileRead, ModelConfigRead } from "./types";
+import type { AgentProfileRead } from "./types";
 import { useI18n } from "./i18n";
 
 const ENTERPRISE_SIDEBAR_STORAGE_KEY = "ultrarag_enterprise_sidebar_expanded";
-const MODEL_CONFIGS_UPDATED_EVENT = "ultrarag-enterprise-model-configs-updated";
 type AgentCreateMode = "copy" | "blank";
 
 type AgentCreateFormState = {
@@ -143,8 +144,6 @@ function Shell({
   const [agentCreateOpen, setAgentCreateOpen] = useState(false);
   const [agentForm, setAgentForm] =
     useState<AgentCreateFormState>(EMPTY_AGENT_FORM);
-  const [modelConfigs, setModelConfigs] = useState<ModelConfigRead[]>([]);
-  const [modelConfigsLoaded, setModelConfigsLoaded] = useState(false);
   const [guidesCompleted, setGuidesCompleted] = useState(() => Boolean(
     window.localStorage.getItem(ONBOARDING_SEEN_KEY)
     && window.localStorage.getItem(QUICK_START_SEEN_KEY),
@@ -190,37 +189,6 @@ function Shell({
   useEffect(() => {
     loadAgents();
   }, []);
-
-  const loadModelConfigs = useCallback(() => {
-    return api
-      .get<ModelConfigRead[]>(`/api/enterprise/model-configs?tenant_id=${TENANT_ID}`)
-      .then((items) => {
-        setModelConfigs(items);
-        setModelConfigsLoaded(true);
-      })
-      .catch(() => {
-        setModelConfigs([]);
-        setModelConfigsLoaded(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    void loadModelConfigs();
-  }, [loadModelConfigs]);
-
-  useEffect(() => {
-    const onModelConfigsUpdated = (event: Event) => {
-      const rows = (event as CustomEvent<{ models?: ModelConfigRead[] }>).detail?.models;
-      if (rows) {
-        setModelConfigs(rows);
-        setModelConfigsLoaded(true);
-      } else {
-        void loadModelConfigs();
-      }
-    };
-    window.addEventListener(MODEL_CONFIGS_UPDATED_EVENT, onModelConfigsUpdated);
-    return () => window.removeEventListener(MODEL_CONFIGS_UPDATED_EVENT, onModelConfigsUpdated);
-  }, [loadModelConfigs]);
 
   useEffect(() => {
     const onQuickStartCompleted = () => setGuidesCompleted(true);
@@ -346,25 +314,10 @@ function Shell({
   }
 
   const scopeAgents = agents.filter(canUseAgentScope);
-  const hasUsableModelConfig = modelConfigs.some((item) => item.enabled);
-  const showModelSetupNotice = guidesCompleted && modelConfigsLoaded && !hasUsableModelConfig;
   const selectedAgent = scopeAgents.find((item) => item.id === selectedAgentId);
-  const sidebarAgent = selectedAgent;
-  // Routes that operate on a specific employee; show the empty guide when none exist.
-  const EMPLOYEE_SCOPED_PREFIXES = [
-    "/enterprise/dashboard",
-    "/enterprise/scheduled-tasks",
-    "/enterprise/memories",
-    "/enterprise/feedback",
-    "/enterprise/knowledge",
-    "/enterprise/general-skills",
-    "/enterprise/skills",
-    "/enterprise/tools",
-  ];
+  const section = employeeSection(location.pathname);
   const hasEmployees = scopeAgents.some((item) => !item.is_overall);
-  const isEmployeeScopedRoute = EMPLOYEE_SCOPED_PREFIXES.some((prefix) =>
-    location.pathname.startsWith(prefix),
-  );
+  const isEmployeeScopedRoute = Boolean(section);
   const showEmployeeEmptyState =
     agentsLoaded && !hasEmployees && isEmployeeScopedRoute;
   const sourceAgents = agents.filter((item) =>
@@ -470,298 +423,291 @@ function Shell({
       }
       className={`app-shell ${sidebarExpanded ? "sidebar-expanded" : "sidebar-collapsed"} ${isAgentRosterRoute ? "is-agent-roster" : ""}`}
     >
-      <AppSidebar
-        selected={selected}
-        onNavigate={navigate}
-        isAdmin={isAdmin}
-        sidebarAgent={sidebarAgent}
-        scopeAgents={scopeAgents}
-        selectedAgentId={selectedAgentId}
-        onSelectAgent={(agentId) => {
-          if (agentId !== selectedAgentId) changeAgentScope(agentId);
-          navigate(EnterpriseRoute.Dashboard);
-        }}
-        onOpenChat={() => {
-          navigate(EnterpriseRoute.Gallery);
-        }}
-        modelSetupAttention={isAdmin && showModelSetupNotice}
-      />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div
-          className={`content flex-1 ${isDistillRoute ? "flex min-h-0 flex-col overflow-hidden p-0!" : ""} ${selected === "/enterprise/dashboard" ? "sd1-dashboard-content" : ""} ${selected !== "/enterprise/dashboard" && !isDistillRoute ? "sd1-management-content" : ""}`}
-        >
+      <WorkspaceFrame admin={isAdmin} attention={isAdmin && guidesCompleted} onLogout={onLogout}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {!showEmployeeEmptyState && (
+            <EmployeeNavigation agents={scopeAgents} current={selectedAgent} onSelect={(agentId) => {
+              if (agentId === selectedAgentId) return;
+              changeAgentScope(agentId);
+              if (section && section !== location.pathname) navigate(section);
+            }} />
+          )}
           <div
-            className={
-              isDistillRoute
-                ? "persistent-distill active flex min-h-0 flex-1 flex-col"
-                : "persistent-distill hidden"
-            }
+            className={`content flex-1 ${isDistillRoute ? "flex min-h-0 flex-col overflow-hidden p-0!" : ""} ${selected === "/enterprise/dashboard" ? "sd1-dashboard-content" : ""} ${selected !== "/enterprise/dashboard" && !isDistillRoute ? "sd1-management-content" : ""}`}
           >
-            <DistillPage
-              active={isDistillRoute}
-              searchParamsOverride={distillSearchParams}
-              currentUser={auth.user}
-              onLogout={onLogout}
-            />
+            <div
+              className={
+                isDistillRoute
+                  ? "persistent-distill active flex min-h-0 flex-1 flex-col"
+                  : "persistent-distill hidden"
+              }
+            >
+              <DistillPage
+                active={isDistillRoute}
+                searchParamsOverride={distillSearchParams}
+                currentUser={auth.user}
+                onLogout={onLogout}
+              />
+            </div>
+            {!isDistillRoute && showEmployeeEmptyState && (
+              <EmptyEmployeeState
+                isAdmin={isAdmin}
+                onCreate={openCreateAgentModal}
+                onBrowsePlatform={() => navigate(EnterpriseRoute.Platform)}
+              />
+            )}
+            {!isDistillRoute && !showEmployeeEmptyState && (
+              <Routes>
+                <Route
+                  path="/enterprise"
+                  element={<Navigate to="/enterprise/dashboard" replace />}
+                />
+                <Route
+                  path="/enterprise/platform"
+                  element={
+                    <OpenPlatformPage
+                      currentUser={auth.user}
+                      isAdmin={isAdmin}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/platform/:kind"
+                  element={
+                    <OpenPlatformPage
+                      currentUser={auth.user}
+                      isAdmin={isAdmin}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/dashboard"
+                  element={
+                    <DashboardPage
+                      currentUser={auth.user}
+                      isAdmin={isAdmin}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/agents"
+                  element={
+                    <AgentsPage
+                      currentUser={auth.user}
+                      isAdmin={isAdmin}
+                      onCreateAgent={openCreateAgentModal}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/memories"
+                  element={
+                    <DashboardPage
+                      currentUser={auth.user}
+                      isAdmin={isAdmin}
+                      profileTab="memories"
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/knowledge"
+                  element={
+                    <KnowledgeManagePage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/knowledge/new"
+                  element={
+                    <KnowledgeAddPage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/feedback"
+                  element={
+                    <DashboardPage
+                      currentUser={auth.user}
+                      isAdmin={isAdmin}
+                      profileTab="logs"
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/channels"
+                  element={
+                    <ChannelsPage currentUser={auth.user} onLogout={onLogout} />
+                  }
+                />
+                <Route
+                  path="/enterprise/scheduled-tasks"
+                  element={
+                    <DashboardPage
+                      currentUser={auth.user}
+                      isAdmin={isAdmin}
+                      profileTab="scheduled"
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/scheduled-tasks/new"
+                  element={
+                    <ScheduledTaskNewPage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/scheduled-tasks/:taskId/edit"
+                  element={
+                    <ScheduledTaskEditPage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/skills"
+                  element={
+                    <SkillsPage currentUser={auth.user} onLogout={onLogout} />
+                  }
+                />
+                <Route
+                  path="/enterprise/general-skills"
+                  element={
+                    <GeneralSkillsPage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/general-skills/new"
+                  element={
+                    <GeneralSkillNewPage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/general-skills/:slug/edit"
+                  element={
+                    <GeneralSkillEditPage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/accounts"
+                  element={
+                    isAdmin ? (
+                      <AccountsPage currentUser={auth.user} onLogout={onLogout} />
+                    ) : (
+                      <Navigate to={EnterpriseRoute.Gallery} replace />
+                    )
+                  }
+                />
+                <Route path={EnterpriseRoute.Membership} element={<Membership />} />
+                <Route path={EnterpriseRoute.Settings} element={<GeneralSettings />} />
+                <Route
+                  path={EnterpriseRoute.ShopSync}
+                  element={
+                    isAdmin ? (
+                      <ShopSyncPage onLogout={onLogout} />
+                    ) : (
+                      <Navigate to={EnterpriseRoute.Gallery} replace />
+                    )
+                  }
+                />
+                <Route
+                  path={EnterpriseRoute.ShopMcp}
+                  element={
+                    isAdmin ? (
+                      <ShopMcpSettings onLogout={onLogout} />
+                    ) : (
+                      <Navigate to={EnterpriseRoute.Gallery} replace />
+                    )
+                  }
+                />
+                <Route
+                  path="/enterprise/models"
+                  element={
+                    isAdmin ? (
+                      <ModelsPage currentUser={auth.user} onLogout={onLogout} />
+                    ) : (
+                      <Navigate to={EnterpriseRoute.Gallery} replace />
+                    )
+                  }
+                />
+                <Route
+                  path="/enterprise/tools"
+                  element={
+                    <ToolsPage currentUser={auth.user} onLogout={onLogout} />
+                  }
+                />
+                <Route
+                  path="/enterprise/tools/new"
+                  element={
+                    <ToolNewPage currentUser={auth.user} onLogout={onLogout} />
+                  }
+                />
+                <Route
+                  path="/enterprise/tools/mcp/new"
+                  element={
+                    <McpServerNewPage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/tools/mcp/:serverId/edit"
+                  element={
+                    <McpServerEditPage
+                      currentUser={auth.user}
+                      onLogout={onLogout}
+                    />
+                  }
+                />
+                <Route
+                  path="/enterprise/tools/:toolId/edit"
+                  element={
+                    <ToolEditPage currentUser={auth.user} onLogout={onLogout} />
+                  }
+                />
+                <Route
+                  path="/enterprise/tools/:toolId/test"
+                  element={
+                    <ToolTestPage currentUser={auth.user} onLogout={onLogout} />
+                  }
+                />
+                <Route
+                  path="/enterprise/persona"
+                  element={<Navigate to="/enterprise/dashboard" replace />}
+                />
+                <Route
+                  path="*"
+                  element={<Navigate to="/enterprise/dashboard" replace />}
+                />
+              </Routes>
+            )}
           </div>
-          {!isDistillRoute && showEmployeeEmptyState && (
-            <EmptyEmployeeState
-              isAdmin={isAdmin}
-              onCreate={openCreateAgentModal}
-              onBrowsePlatform={() => navigate(EnterpriseRoute.Platform)}
-            />
-          )}
-          {!isDistillRoute && !showEmployeeEmptyState && (
-            <Routes>
-              <Route
-                path="/enterprise"
-                element={<Navigate to="/enterprise/dashboard" replace />}
-              />
-              <Route
-                path="/enterprise/platform"
-                element={
-                  <OpenPlatformPage
-                    currentUser={auth.user}
-                    isAdmin={isAdmin}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/platform/:kind"
-                element={
-                  <OpenPlatformPage
-                    currentUser={auth.user}
-                    isAdmin={isAdmin}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/dashboard"
-                element={
-                  <DashboardPage
-                    currentUser={auth.user}
-                    isAdmin={isAdmin}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/agents"
-                element={
-                  <AgentsPage
-                    currentUser={auth.user}
-                    isAdmin={isAdmin}
-                    onCreateAgent={openCreateAgentModal}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/memories"
-                element={
-                  <DashboardPage
-                    currentUser={auth.user}
-                    isAdmin={isAdmin}
-                    profileTab="memories"
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/knowledge"
-                element={
-                  <KnowledgeManagePage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/knowledge/new"
-                element={
-                  <KnowledgeAddPage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/feedback"
-                element={
-                  <DashboardPage
-                    currentUser={auth.user}
-                    isAdmin={isAdmin}
-                    profileTab="logs"
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/channels"
-                element={
-                  <ChannelsPage currentUser={auth.user} onLogout={onLogout} />
-                }
-              />
-              <Route
-                path="/enterprise/scheduled-tasks"
-                element={
-                  <DashboardPage
-                    currentUser={auth.user}
-                    isAdmin={isAdmin}
-                    profileTab="scheduled"
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/scheduled-tasks/new"
-                element={
-                  <ScheduledTaskNewPage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/scheduled-tasks/:taskId/edit"
-                element={
-                  <ScheduledTaskEditPage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/skills"
-                element={
-                  <SkillsPage currentUser={auth.user} onLogout={onLogout} />
-                }
-              />
-              <Route
-                path="/enterprise/general-skills"
-                element={
-                  <GeneralSkillsPage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/general-skills/new"
-                element={
-                  <GeneralSkillNewPage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/general-skills/:slug/edit"
-                element={
-                  <GeneralSkillEditPage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/accounts"
-                element={
-                  isAdmin ? (
-                    <AccountsPage currentUser={auth.user} onLogout={onLogout} />
-                  ) : (
-                    <Navigate to={EnterpriseRoute.Gallery} replace />
-                  )
-                }
-              />
-              <Route path={EnterpriseRoute.Membership} element={<Membership />} />
-              <Route path={EnterpriseRoute.Settings} element={<GeneralSettings />} />
-              <Route
-                path={EnterpriseRoute.ShopSync}
-                element={
-                  isAdmin ? (
-                    <ShopSyncPage onLogout={onLogout} />
-                  ) : (
-                    <Navigate to={EnterpriseRoute.Gallery} replace />
-                  )
-                }
-              />
-              <Route
-                path={EnterpriseRoute.ShopMcp}
-                element={
-                  isAdmin ? (
-                    <ShopMcpSettings onLogout={onLogout} />
-                  ) : (
-                    <Navigate to={EnterpriseRoute.Gallery} replace />
-                  )
-                }
-              />
-              <Route
-                path="/enterprise/models"
-                element={
-                  isAdmin ? (
-                    <ModelsPage currentUser={auth.user} onLogout={onLogout} />
-                  ) : (
-                    <Navigate to={EnterpriseRoute.Gallery} replace />
-                  )
-                }
-              />
-              <Route
-                path="/enterprise/tools"
-                element={
-                  <ToolsPage currentUser={auth.user} onLogout={onLogout} />
-                }
-              />
-              <Route
-                path="/enterprise/tools/new"
-                element={
-                  <ToolNewPage currentUser={auth.user} onLogout={onLogout} />
-                }
-              />
-              <Route
-                path="/enterprise/tools/mcp/new"
-                element={
-                  <McpServerNewPage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/tools/mcp/:serverId/edit"
-                element={
-                  <McpServerEditPage
-                    currentUser={auth.user}
-                    onLogout={onLogout}
-                  />
-                }
-              />
-              <Route
-                path="/enterprise/tools/:toolId/edit"
-                element={
-                  <ToolEditPage currentUser={auth.user} onLogout={onLogout} />
-                }
-              />
-              <Route
-                path="/enterprise/tools/:toolId/test"
-                element={
-                  <ToolTestPage currentUser={auth.user} onLogout={onLogout} />
-                }
-              />
-              <Route
-                path="/enterprise/persona"
-                element={<Navigate to="/enterprise/dashboard" replace />}
-              />
-              <Route
-                path="*"
-                element={<Navigate to="/enterprise/dashboard" replace />}
-              />
-            </Routes>
-          )}
         </div>
-      </div>
+      </WorkspaceFrame>
       <Dialog open={agentCreateOpen} onOpenChange={setAgentCreateOpen}>
         <DialogContent className="flex max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] flex-col gap-0 overflow-hidden rounded-[16px] p-0 sm:max-w-[520px]">
           <DialogTitle className="shrink-0 px-[24px] py-[16px] text-[16px] font-semibold text-foreground">
@@ -903,6 +849,34 @@ function Shell({
   );
 }
 
+// Keep the sidebar, session list and in-flight conversations mounted across all tools.
+function WorkspaceFrame({ admin, attention, onLogout, children }: {
+  admin: boolean;
+  attention: boolean;
+  onLogout: () => void;
+  children: React.ReactNode;
+}) {
+  const chat = useChatSession();
+  const { pathname } = useLocation();
+  const workspace = pathname === EnterpriseRoute.Workspace || pathname.startsWith(EnterpriseRoute.Workspace + "/");
+  return (
+    <>
+      <AppSidebar chat={chat} admin={admin} attention={attention && chat.showModelSetupNotice} onLogout={onLogout} />
+      {workspace ? (
+        <Routes>
+          {[EnterpriseRoute.Workspace, EnterpriseRoute.Tasks, EnterpriseRoute.Video, EnterpriseRoute.Results,
+            EnterpriseRoute.Messages, EnterpriseRoute.Gallery].map(path => (
+            <Route key={path} path={path} element={<ChatGalleryPage chat={chat} />} />
+          ))}
+          <Route path="/workspace/chat/*" element={<ChatPage chat={chat} />} />
+          <Route path="*" element={<Navigate to={EnterpriseRoute.Workspace} replace />} />
+        </Routes>
+      ) : children}
+      <ChatDialogs chat={chat} />
+    </>
+  );
+}
+
 function AuthedApp({
   auth,
   onLogout,
@@ -935,27 +909,6 @@ function AuthedApp({
   if (location.pathname.startsWith("/enterprise/chat/session_")) {
     const nextPath = location.pathname.replace(/^\/enterprise\/chat/, EnterpriseRoute.Chat);
     return <Navigate to={`${nextPath}${location.search}`} replace />;
-  }
-  if (location.pathname.startsWith(EnterpriseRoute.Workspace)) {
-    return (
-      <Routes>
-        <Route
-          path="/workspace"
-          element={<ChatGalleryPage />}
-        />
-        <Route path={EnterpriseRoute.Tasks} element={<ChatGalleryPage />} />
-        <Route path={EnterpriseRoute.Video} element={<ChatGalleryPage />} />
-        <Route path={EnterpriseRoute.Results} element={<ChatGalleryPage />} />
-        <Route path={EnterpriseRoute.Messages} element={<ChatGalleryPage />} />
-        <Route path="/workspace/gallery" element={<ChatGalleryPage />} />
-        <Route path="/workspace/chat" element={<ChatPage />} />
-        <Route
-          path="/workspace/chat/draft/:draftAgentId"
-          element={<ChatPage />}
-        />
-        <Route path="/workspace/chat/:sessionId" element={<ChatPage />} />
-      </Routes>
-    );
   }
   return <Shell auth={auth} onLogout={onLogout} />;
 }
@@ -998,6 +951,10 @@ export default function App() {
   }, [auth?.token]);
 
   function logout() {
+    if (auth && isEnterpriseAdmin(auth.user)) {
+      void api.postKeepalive("/api/enterprise/clipforge/close?tenant_id=" + encodeURIComponent(auth.user.tenant_id))
+        .catch(() => undefined);
+    }
     clearEnterpriseAuthSession();
     setAuth(null);
     setAuthChecked(true);

@@ -11,7 +11,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
 } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useMatch } from 'react-router-dom';
 
 import {
   ApiError,
@@ -139,10 +139,6 @@ const STREAM_TEXT_EVENTS = new Set(['stream_replace', 'stream_delta', 'token']);
 const STREAM_RELAY_RECOVERY_POLL_INTERVAL_MS = 5 * 1000;
 const DEFAULT_SCHEDULE_TIME = '09:00';
 const SCHEDULE_WEEKDAY_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
-// Shared with the management shell (App.tsx `ENTERPRISE_SIDEBAR_STORAGE_KEY`) so
-// the collapse state is preserved when switching between 管理端 and 对话端.
-// Stored as '1' (expanded) / '0' (collapsed); unset defaults to expanded.
-const ENTERPRISE_SIDEBAR_STORAGE_KEY = 'ultrarag_enterprise_sidebar_expanded';
 const MISSING_MODEL_CONFIG_PATTERN = /missing_model_config|missing model config|没有默认模型配置|没有可用模型|模型配置不存在|模型未配置/i;
 const MODEL_CONFIGS_UPDATED_EVENT = 'ultrarag-enterprise-model-configs-updated';
 
@@ -299,7 +295,9 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
   const drafts = useDrafts();
   const { anonymous = false } = options;
   const { t } = useI18n();
-  const { sessionId, draftAgentId } = useParams<{ sessionId?: string; draftAgentId?: string }>();
+  const sessionId = useMatch('/workspace/chat/:sessionId')?.params.sessionId;
+  const draftAgentId = useMatch('/workspace/chat/draft/:draftAgentId')?.params.draftAgentId;
+  const inChat = Boolean(useMatch('/workspace/chat/*'));
   const navigate = useNavigate();
   const [auth] = useState(() => getEnterpriseAuthSession());
   const tenantId = auth?.user.tenant_id || TENANT_ID;
@@ -357,9 +355,6 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
   const [handoffReplies, setHandoffReplies] = useState<Record<string, string>>({});
   const [isComposing, setIsComposing] = useState(false);
   const [runningTurn, setRunningTurn] = useState<{ sessionId: string; turnId: string } | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => (
-    window.localStorage.getItem(ENTERPRISE_SIDEBAR_STORAGE_KEY) === '0'
-  ));
   const [uiConfig, setUiConfig] = useState<UIConfigRead>({
     tenant_id: tenantId,
     show_thinking_trace: true,
@@ -471,14 +466,6 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     });
   }, [finishProgrammaticChatScroll]);
 
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((current) => {
-      const next = !current;
-      window.localStorage.setItem(ENTERPRISE_SIDEBAR_STORAGE_KEY, next ? '0' : '1');
-      return next;
-    });
-  }, []);
-
   const markSessionRead = useCallback((id: string, timestamp?: string) => {
     if (!id) return;
     const value = timestamp || new Date().toISOString();
@@ -512,6 +499,10 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     ? ''
     : explicitDraftAgentId || (!sessionId && !promotedSessionId ? (defaultAgent?.id || '') : '');
   const activeConversationId = sessionId || promotedSessionId || (activeDraftAgentId ? draftConversationKey(activeDraftAgentId) : '');
+  const visibleConversation = useRef('');
+  useLayoutEffect(() => {
+    visibleConversation.current = inChat ? activeConversationId : '';
+  }, [inChat, activeConversationId]);
   const isDraftConversation = Boolean(activeDraftAgentId && !sessionId && !promotedSessionId);
   const draftAgent = activeDraftAgentId
     ? availableAgents.find((agent) => agent.id === activeDraftAgentId) || null
@@ -1089,7 +1080,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
   const handleMissingSession = useCallback((id: string) => {
     forgetMissingSession(id);
     loadSessions();
-    if (sessionId === id) {
+    if (visibleConversation.current === id) {
       pendingPromotedSessionIdRef.current = null;
       navigate('/workspace/gallery', { replace: true });
     }
@@ -1701,7 +1692,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     try {
       await api.delete(`/api/chat/sessions/${target.id}?tenant_id=${tenantId}`);
       forgetMissingSession(target.id);
-      if (target.id === sessionId) {
+      if (target.id === visibleConversation.current) {
         navigate(CHAT_BASE_PATH);
       }
       notify.success('已删除');
@@ -2828,7 +2819,8 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       // Keep the active conversation resolvable to the real session until the route
       // param catches up, so the transition frame doesn't fall back to the deleted
       // draft slot and briefly render ChatEmptyState.
-      pendingPromotedSessionIdRef.current = nextSessionId;
+      const stillViewing = visibleConversation.current === liveConversationId;
+      if (stillViewing) pendingPromotedSessionIdRef.current = nextSessionId;
       const previousId = liveConversationId;
       const draftSlot = storeRef.current.get(previousId);
       if (draftSlot) {
@@ -2886,7 +2878,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       ));
       notifyStore();
       notifyStream();
-      navigate(chatSessionPath(nextSessionId), { replace: true });
+      if (stillViewing) navigate(chatSessionPath(nextSessionId), { replace: true });
       loadSessions();
     };
 
@@ -3330,8 +3322,6 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     setActiveCitation,
     activeCitation,
     // sidebar
-    sidebarCollapsed,
-    toggleSidebar,
     openSession,
     refreshAgents: loadAgents,
     openDraftForAgent,
@@ -3339,7 +3329,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     openRename,
     requestDelete,
     logout: redirectToLogin,
-    openAdmin: () => navigate('/enterprise/dashboard'),
+
     // rename dialog
     renameSession,
     setRenameSession,

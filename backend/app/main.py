@@ -78,6 +78,7 @@ def on_startup() -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    clipforge.engine.stop()
     shop_mcp.remove_discovery(app)
     if sys.platform in ("win32", "darwin") and is_frozen():
         stop_packaged_worker()

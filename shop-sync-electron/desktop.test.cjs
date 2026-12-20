@@ -89,32 +89,7 @@ test("a missing tray icon or collection-only client leaves minimize usable", asy
   }
 });
 
-test("only the named local editor inside the video workspace gets the desktop stylesheet", async () => {
+test("the built-in editor does not need host script injection", async () => {
   const { window } = await desktop();
-  const contents = window.webContents;
-  const app = "http://127.0.0.1:9849";
-  contents.mainFrame = { url: app + "/workspace/video" };
-  const scripts = [];
-  const frame = Object.assign(new EventEmitter(), {
-    parent: contents.mainFrame,
-    name: "zheron-video-editor",
-    executeJavaScript: (code) => scripts.push(code),
-  });
-  contents.emit("frame-created", {}, { frame });
-  for (const url of [app + "/projects", "https://example.org/", "http://127.0.0.1:1234@example.org/"]) {
-    frame.url = url;
-    frame.emit("dom-ready");
-  }
-  frame.url = "http://127.0.0.1:51234/projects";
-  frame.name = "other";
-  frame.emit("dom-ready");
-  frame.name = "zheron-video-editor";
-  contents.mainFrame.url = app + "/workspace/chat";
-  frame.emit("dom-ready");
-  assert.equal(scripts.length, 0);
-  contents.mainFrame.url = app + "/workspace/video";
-  frame.emit("dom-ready");
-  assert.equal(scripts.length, 1);
-  assert.match(scripts[0], /cf-shell-brand/);
-  assert.match(scripts[0], /zh-library-controls/);
+  assert.equal(window.webContents.listenerCount("frame-created"), 0);
 });

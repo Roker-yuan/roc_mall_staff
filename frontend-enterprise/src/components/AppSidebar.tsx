@@ -1,9 +1,8 @@
-import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, FolderOpen, ListChecks, MessagesSquare, Store, BookOpen, Clapperboard } from 'lucide-react';
-import { getEnterpriseAuthSession, isEnterpriseAdmin } from '@/auth';
+import { sessionHasUnreadReply } from '@/pages/chat/chatHelpers';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { LayoutDashboard, FolderOpen, ListChecks, MessagesSquare, Store, BookOpen, Clapperboard, Users, Globe, Contact, Blocks, UserCog, PanelLeftClose, PanelLeftOpen, SquarePen } from 'lucide-react';
+import type { UseChatSession } from '@/pages/chat/useChatSession';
 import AppHeader from './AppHeader';
-import { clearEnterpriseAuthSession } from '../auth';
-import { useMemo } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,671 +14,140 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { ComponentType, SVGProps } from 'react';
 import { cn } from '@/lib/utils';
 import EmployeeAvatar from './EmployeeAvatar';
 import AboutProduct from './AboutProduct';
-import ProductIcon from './ProductIcon';
 import { employeeDisplayNameWithCreator, employeeProfile, productDisplayText } from '../employee';
 import { EnterpriseRoute } from '../enums/routes';
 import type { AgentProfileRead, ChatSession } from '../types';
-import IconPlatform from '../assets/icons/nav-platform.svg?react';
-import IconAgents from '../assets/icons/nav-agents.svg?react';
-import IconFile from '../assets/icons/profile-file.svg?react';
-import IconAlarm from '../assets/icons/profile-alarm.svg?react';
-import IconHistory from '../assets/icons/profile-history.svg?react';
-import IconCalendar from '../assets/icons/profile-calendar.svg?react';
-import IconFolder from '../assets/icons/cap-folder.svg?react';
-import IconMagicWand from '../assets/icons/cap-magicwand.svg?react';
-import IconClipboard from '../assets/icons/cap-clipboard.svg?react';
-import IconBriefcase from '../assets/icons/cap-briefcase.svg?react';
-import IconChat from '../assets/icons/action-chat.svg?react';
-import IconToggle from '../assets/icons/action-toggle.svg?react';
-import IconHeaderCollapse from '../assets/icons/header-collapse.svg?react';
-import IconAccounts from '../assets/icons/sys-accounts.svg?react';
 import IconChevronDown from '../assets/icons/chevron-down.svg?react';
-import IconAdd from '../assets/icons/add.svg?react';
 import IconSort from '../assets/icons/sort.svg?react';
-import IconGlobe from '../assets/icons/globe.svg?react';
-import IconViewMasonry from '../assets/icons/view-masonry.svg?react';
 import IconChatBubble from '../assets/icons/chat.svg?react';
 import IconEdit from '../assets/icons/edit.svg?react';
 import IconTrash from '../assets/icons/trash.svg?react';
-
-type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
-
-type NavItem = {
-  route: EnterpriseRoute;
-  label: string;
-  Icon: IconComponent;
-};
-
-const PRIMARY_NAV: NavItem[] = [
-  { route: EnterpriseRoute.Workspace, label: '工作台', Icon: IconPlatform },
-  { route: EnterpriseRoute.Platform, label: '开放广场平台', Icon: IconPlatform },
-  { route: EnterpriseRoute.Agents, label: '我的数字员工', Icon: IconAgents },
-];
-
-const PROFILE_NAV: NavItem[] = [
-  { route: EnterpriseRoute.Dashboard, label: '员工档案', Icon: IconFile },
-  { route: EnterpriseRoute.ScheduledTasks, label: '定时任务', Icon: IconAlarm },
-  { route: EnterpriseRoute.Memories, label: '记忆', Icon: IconHistory },
-  { route: EnterpriseRoute.Feedback, label: '对话日志', Icon: IconCalendar },
-];
-
-const CAPABILITY_NAV: NavItem[] = [
-  { route: EnterpriseRoute.Knowledge, label: '知识库', Icon: IconFolder },
-  { route: EnterpriseRoute.GeneralSkills, label: '技能', Icon: IconMagicWand },
-  { route: EnterpriseRoute.Skills, label: 'SOP', Icon: IconClipboard },
-  { route: EnterpriseRoute.Tools, label: '工具', Icon: IconBriefcase },
-];
-
-const SYSTEM_NAV: NavItem[] = [
-  { route: EnterpriseRoute.ShopSync, label: '店铺采集', Icon: IconBriefcase },
-  { route: EnterpriseRoute.Accounts, label: '账号管理', Icon: IconAccounts },
-];
-
-function primaryNavItems(isAdmin: boolean): NavItem[] {
-  return isAdmin ? [...PRIMARY_NAV, ...SYSTEM_NAV] : PRIMARY_NAV;
-}
-
-export type AppSidebarManagementProps = {
-  variant?: 'management';
-  selected: string;
-  onNavigate: (route: string) => void;
-  isAdmin: boolean;
-  sidebarAgent?: AgentProfileRead;
-  scopeAgents: AgentProfileRead[];
-  selectedAgentId: string;
-  onSelectAgent: (agentId: string) => void;
-  onOpenChat: () => void;
-  modelSetupAttention?: boolean;
-};
-
 export type ChatSessionFilterOption = { value: string; label: string };
 
-export type AppSidebarChatProps = {
-  variant: 'chat';
-  /** Sessions already filtered for the sidebar list. */
-  sessions: ChatSession[];
-  /** Whether the initial session list is still loading. */
-  sessionsLoading?: boolean;
-  /** Full agent roster, used to resolve per-session avatars/roles. */
+const links = [
+  [EnterpriseRoute.Workspace, '工作台', LayoutDashboard],
+  [EnterpriseRoute.Messages, '消息中心', MessagesSquare],
+  [EnterpriseRoute.Tasks, '任务中心', ListChecks],
+  [EnterpriseRoute.Results, '工作成果', FolderOpen],
+  [EnterpriseRoute.Video, '视频创作', Clapperboard, true],
+  [EnterpriseRoute.ShopSync, '店铺管理', Store, true],
+  [EnterpriseRoute.Knowledge, '知识库', BookOpen],
+] as const;
+
+const team = [
+  [EnterpriseRoute.Gallery, '数字员工广场', Globe],
+  [EnterpriseRoute.Agents, '我的数字员工', Users],
+  [EnterpriseRoute.Dashboard, '员工配置', Contact],
+  [EnterpriseRoute.Platform, '资源广场', Blocks],
+  [EnterpriseRoute.Accounts, '账号管理', UserCog, true],
+] as const;
+
+const tabs = [
+  [EnterpriseRoute.Dashboard, '员工档案'],
+  [EnterpriseRoute.ScheduledTasks, '定时任务'],
+  [EnterpriseRoute.Memories, '记忆'],
+  [EnterpriseRoute.Feedback, '对话日志'],
+  [EnterpriseRoute.Knowledge, '知识库'],
+  [EnterpriseRoute.GeneralSkills, '技能'],
+  [EnterpriseRoute.Skills, 'SOP'],
+  [EnterpriseRoute.Tools, '工具'],
+] as const;
+
+export function employeeSection(path: string) {
+  return tabs.find(([to]) => path === to || path.startsWith(to + '/'))?.[0];
+}
+
+export function EmployeeNavigation({ agents, current, onSelect }: {
   agents: AgentProfileRead[];
-  activeSessionId?: string;
-  sessionFilter: string;
-  onSessionFilterChange: (value: string) => void;
-  sessionFilterOptions: ChatSessionFilterOption[];
-  isSessionUnread: (session: ChatSession) => boolean;
-  onOpenSession: (id: string) => void;
-  onNewConversation?: () => void;
-  onOpenGallery: () => void;
-  /** Highlights the 数字员工广场 entry as the active menu (chat gallery route). */
-  galleryActive?: boolean;
-  handoffCount?: number;
-  onOpenHandoffs?: () => void;
-  onRenameSession: (session: ChatSession) => void;
-  onDeleteSession: (session: ChatSession) => void;
-  onOpenAdmin: () => void;
-};
-
-export type AppSidebarProps = AppSidebarManagementProps | AppSidebarChatProps;
-
-// Shared shell classes so the management + chat sidebars share the same chrome.
-const SIDEBAR_SHELL_CLASS =
-  'overflow-hidden border-r border-sidebar-border bg-sidebar backdrop-blur-[9.5px] **:data-[slot=sidebar-inner]:bg-sidebar';
-
-function PrimaryNavButton({
-  item,
-  selected,
-  onNavigate,
-  attention,
-}: {
-  item: NavItem;
-  selected: string;
-  onNavigate: (route: string) => void;
-  attention?: boolean;
+  current?: AgentProfileRead;
+  onSelect: (id: string) => void;
 }) {
+  const { pathname } = useLocation();
+  const section = employeeSection(pathname);
+  if (!section) return null;
+  const employeeAgents = agents.filter(agent => !agent.is_overall);
   return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        data-guide-target={`route-${item.route}`}
-        tooltip={item.label}
-        isActive={selected === item.route}
-        onClick={() => onNavigate(item.route)}
-        className={cn(
-          'h-[40px] gap-[10px] rounded-[14px] px-[20px] py-[10px] text-[14px] text-sidebar-foreground',
-          'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-          'data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-active:font-normal',
-          attention && selected !== item.route && 'bg-[#fff7e8] text-[#8a4b00] ring-1 ring-[#ffd58a]',
-          'group-data-[collapsible=icon]:px-0!',
-        )}
-      >
-        <item.Icon className="size-[16px]!" />
-        <span className="text-[14px]">{item.label}</span>
-        {attention && (
-          <span className="ml-auto size-[6px] rounded-full bg-[#f59e0b] group-data-[collapsible=icon]:hidden" />
-        )}
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
-}
-
-function CardNavButton({
-  item,
-  selected,
-  onNavigate,
-}: {
-  item: NavItem;
-  selected: string;
-  onNavigate: (route: string) => void;
-}) {
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        data-guide-target={`route-${item.route}`}
-        tooltip={item.label}
-        isActive={selected === item.route}
-        onClick={() => onNavigate(item.route)}
-        className={cn(
-          'h-[36px] gap-[8px] rounded-[12px] px-[12px] py-[4px] text-[12px] text-sidebar-foreground',
-          'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-          'data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-active:font-normal',
-          'group-data-[collapsible=icon]:px-0!',
-        )}
-      >
-        <item.Icon className="size-[14px]!" />
-        <span>{item.label}</span>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
-}
-
-function GroupLabel({ children }: { children: string }) {
-  return (
-    <span className="px-[8px] pt-[6px] pb-[2px] text-[10px] leading-none text-[#464c5e] group-data-[collapsible=icon]:hidden">
-      {children}
-    </span>
-  );
-}
-
-function AgentSwitcher({
-  sidebarAgent,
-  scopeAgents,
-  selectedAgentId,
-  onSelectAgent,
-}: Pick<AppSidebarManagementProps, 'sidebarAgent' | 'scopeAgents' | 'selectedAgentId' | 'onSelectAgent'>) {
-  const employeeAgents = scopeAgents.filter((agent) => !agent.is_overall);
-  const currentAgent = sidebarAgent && !sidebarAgent.is_overall ? sidebarAgent : undefined;
-  const caption = currentAgent ? '当前员工' : '未选择';
-  const nameLabel = currentAgent
-    ? employeeDisplayNameWithCreator(currentAgent)
-    : '-';
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <div
-          aria-label="切换当前员工"
-          className={cn(
-            'flex w-full items-center gap-[12px] rounded-[18px] px-[8px] pt-[8px] pb-[4px] text-left transition-colors',
-            'group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:py-0',
-          )}
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-sidebar-border bg-white px-5">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" aria-label="切换当前员工" disabled={!employeeAgents.length}
+            className="my-1 flex h-10 max-w-48 items-center gap-2 rounded-lg px-2 text-sm font-medium hover:bg-teal-50">
+            {current && <EmployeeAvatar agent={current} size={28} />}
+            <span className="truncate">{current ? employeeDisplayNameWithCreator(current) : '选择员工'}</span>
+            <IconChevronDown className="size-3 shrink-0" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="flex max-h-[320px] w-56 flex-col gap-[4px] overflow-y-auto"
         >
-          {currentAgent ? (
-            <div className="w-[60px] h-[30px] relative">
-              <div className="absolute inset-0 flex items-end justify-center">
-                <EmployeeAvatar agent={currentAgent} width={60} height={71} />
-              </div>
-            </div>
-          ) : (
-            <div className="w-[60px] h-[30px] relative">
-              <div className="absolute inset-0 flex items-end justify-center">
-                <span className="flex w-[60px] h-[71px] items-center justify-center rounded-[10px] border-[0.5px] border-[#e3e7f1] bg-white text-sidebar-foreground">
-                  <IconAdd className="size-[20px]" />
-                </span>
-              </div>
-            </div>
-          )}
-          <span className="flex min-w-0 flex-1 flex-col gap-[4px] group-data-[collapsible=icon]:hidden">
-            <span className="text-[10px] leading-none text-[#757f9c]">{caption}</span>
-            <span className="block truncate text-[12px] font-medium leading-none text-[#464c5e]">
-              {nameLabel}
-            </span>
-          </span>
-          <IconChevronDown className="size-[14px] shrink-0 text-sidebar-foreground group-data-[collapsible=icon]:hidden" />
-        </div>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="flex max-h-[320px] w-(--radix-dropdown-menu-trigger-width) flex-col gap-[4px] overflow-y-auto"
-      >
-        {employeeAgents.map((agent) => (
-          <DropdownMenuItem
-            key={agent.id}
-            data-active={agent.id === selectedAgentId}
-            onSelect={() => onSelectAgent(agent.id)}
-            className="shrink-0 gap-2 rounded-[14px] cursor-pointer focus:bg-[#F6F6F6] focus:[&_strong]:text-foreground! focus:[&_small]:text-muted-foreground! data-[active=true]:bg-[#F6F6F6] data-[active=true]:[&_strong]:text-foreground!"
-          >
-            <EmployeeAvatar agent={agent} size={28} />
-            <span className="flex min-w-0 flex-col">
-              <strong className="truncate text-[12px] font-medium">
-                {employeeDisplayNameWithCreator(agent)}
-              </strong>
-              <small className="truncate text-[10px] text-muted-foreground">
-                {employeeProfile(agent).roleName}
-              </small>
-            </span>
-          </DropdownMenuItem>
+          {employeeAgents.map((agent) => (
+            <DropdownMenuItem
+              key={agent.id}
+              data-active={agent.id === current?.id}
+              onSelect={() => onSelect(agent.id)}
+              className="shrink-0 gap-2 rounded-[14px] cursor-pointer focus:bg-[#F6F6F6] focus:[&_strong]:text-foreground! focus:[&_small]:text-muted-foreground! data-[active=true]:bg-[#F6F6F6] data-[active=true]:[&_strong]:text-foreground!"
+            >
+              <EmployeeAvatar agent={agent} size={28} />
+              <span className="flex min-w-0 flex-col">
+                <strong className="truncate text-[12px] font-medium">
+                  {employeeDisplayNameWithCreator(agent)}
+                </strong>
+                <small className="truncate text-[10px] text-muted-foreground">
+                  {employeeProfile(agent).roleName}
+                </small>
+              </span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <nav aria-label="员工配置" className="flex min-w-0 flex-wrap gap-x-4">
+        {tabs.map(([to, label]) => (
+          <NavLink key={to} to={to} data-guide-target={'route-' + to}
+            className={cn('flex h-11 items-center border-b-2 text-sm hover:text-teal-800',
+              section === to ? 'border-teal-700 font-medium text-teal-800' : 'border-transparent text-slate-600')}>
+            {label}
+          </NavLink>
         ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function WorkspaceLinks({ compact = false }: { compact?: boolean }) {
-  const admin = isEnterpriseAdmin(getEnterpriseAuthSession()?.user);
-  const links = [
-    [EnterpriseRoute.Workspace, '工作台', LayoutDashboard],
-    [EnterpriseRoute.Messages, '消息中心', MessagesSquare],
-    [EnterpriseRoute.Tasks, '任务中心', ListChecks],
-    [EnterpriseRoute.Results, '工作成果', FolderOpen],
-    [EnterpriseRoute.Video, '视频创作', Clapperboard],
-    [EnterpriseRoute.ShopSync, '店铺管理', Store],
-    [EnterpriseRoute.Knowledge, '知识库', BookOpen],
-  ] as const;
-  return <nav aria-label="工作导航" className="grid gap-0.5">
-    {links.map(([to, label, Icon]) => !admin && (to === EnterpriseRoute.ShopSync || to === EnterpriseRoute.Video) ? null :
-      <NavLink end key={to} to={to} title={label} aria-label={label} className={({ isActive }) => cn(
-        'flex h-9 items-center gap-3 rounded-lg text-sm transition-colors hover:bg-teal-50 hover:text-teal-800',
-        compact ? 'w-9 justify-center' : 'px-5',
-        isActive ? 'bg-[#e3f3ef] font-semibold text-teal-800' : 'text-slate-600'
-      )}><Icon size={16} />{!compact && label}</NavLink>)}
-  </nav>;
-}
-
-function SidebarFooterActions({ onOpenChat }: { onOpenChat: () => void }) {
-  return (
-    <div
-      className={cn(
-        'flex items-center justify-center gap-[10px]',
-        'group-data-[collapsible=icon]:flex-col',
-      )}
-    >
-      <button
-        type="button"
-        data-guide-target="open-chat"
-        onClick={onOpenChat}
-        title="对话端"
-        className={cn(
-          'flex h-[40px] w-[130px] items-center justify-center gap-[6px] rounded-[10px] border-[0.5px] border-[#E3E7F1] bg-[#F6F6F6] px-[20px] py-[4px] text-[14px] text-sidebar-accent-foreground transition-opacity hover:opacity-70',
-          'group-data-[collapsible=icon]:size-[40px] group-data-[collapsible=icon]:w-[40px] group-data-[collapsible=icon]:px-0',
-        )}
-      >
-        <IconChat className="size-[16px]!" />
-        <span className="group-data-[collapsible=icon]:hidden">对话端</span>
-      </button>
-      <button
-        type="button"
-        onClick={onOpenChat}
-        title="切换到对话端"
-        aria-label="切换到对话端"
-        className="flex size-[32px] shrink-0 items-center justify-center rounded-[8px] rotate-90 text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-      >
-        <IconToggle className="size-[16px]!" />
-      </button>
+      </nav>
     </div>
   );
 }
 
-function CollapsedGroupLabel({ children }: { children: string }) {
+export function WorkspaceLinks({ compact, admin }: { compact: boolean; admin: boolean }) {
+  const { pathname } = useLocation();
+  const section = employeeSection(pathname);
+  const active = section && section !== EnterpriseRoute.Knowledge ? EnterpriseRoute.Dashboard : pathname;
   return (
-    <span className="text-[10px] leading-none text-[#464c5e]">
-      {children}
-    </span>
+    <nav aria-label="工作导航" className="grid gap-1">
+      {[links, team].map(group => (
+        <div key={group[0][0]} className="grid gap-0.5 first:border-b first:border-sidebar-border first:pb-1">
+          {group.map(([to, label, Icon, restricted]) => {
+            if (restricted && !admin) return null;
+            const selected = active === to || (to !== EnterpriseRoute.Workspace && active.startsWith(to + '/'));
+            return (
+              <Link key={to} to={to} aria-current={selected ? 'page' : undefined}
+                data-guide-target={to === EnterpriseRoute.Gallery ? 'open-chat' : 'route-' + to}
+                aria-label={label} title={label}
+                className={cn('flex h-8 items-center gap-3 rounded-lg text-sm focus-visible:ring-2 focus-visible:ring-teal-600',
+                  compact ? 'justify-center' : 'px-3',
+                  selected ? 'bg-[#e3f4f0] font-semibold text-teal-900' : 'text-[#42566a] hover:bg-slate-100')}>
+                <Icon size={16} aria-hidden />
+                {!compact && label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
   );
 }
-
-function CollapsedNavButton({
-  item,
-  selected,
-  onNavigate,
-  radius,
-  iconSize,
-  attention,
-}: {
-  item: NavItem;
-  selected: string;
-  onNavigate: (route: string) => void;
-  radius: number;
-  iconSize: number;
-  attention?: boolean;
-}) {
-  const active = selected === item.route;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={item.label}
-          onClick={() => onNavigate(item.route)}
-          className={cn(
-            'relative flex size-[32px] shrink-0 items-center justify-center text-sidebar-foreground transition-colors',
-            'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-            active && 'bg-sidebar-accent text-sidebar-accent-foreground',
-            attention && !active && 'bg-[#fff7e8] text-[#8a4b00] ring-1 ring-[#ffd58a]',
-          )}
-          style={{ borderRadius: radius }}
-        >
-          <item.Icon style={{ width: iconSize, height: iconSize }} />
-          {attention && (
-            <span className="absolute mt-[-22px] ml-[22px] size-[6px] rounded-full bg-[#f59e0b]" />
-          )}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="right" align="center">
-        {item.label}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-function CollapsedAgentSwitcher({
-  sidebarAgent,
-  scopeAgents,
-  selectedAgentId,
-  onSelectAgent,
-  nameLabel,
-}: Pick<AppSidebarManagementProps, 'sidebarAgent' | 'scopeAgents' | 'selectedAgentId' | 'onSelectAgent'> & {
-  nameLabel: string;
-}) {
-  const employeeAgents = scopeAgents.filter((agent) => !agent.is_overall);
-  const currentAgent = sidebarAgent && !sidebarAgent.is_overall ? sidebarAgent : undefined;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="切换当前员工"
-          className="flex flex-col items-center gap-[2px] pt-[8px]"
-        >
-          {currentAgent ? (
-            <EmployeeAvatar agent={currentAgent} width={32} height={38} radius={8} />
-          ) : (
-            <span className="flex h-[38px] w-[32px] items-center justify-center rounded-[8px] border-[0.5px] border-[#e3e7f1] bg-white text-sidebar-foreground">
-              <IconAdd className="size-[16px]" />
-            </span>
-          )}
-          <span className="w-[34px] text-center text-[10px] font-medium leading-tight wrap-break-word text-[#18181a]">
-            {nameLabel}
-          </span>
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="flex max-h-[320px] min-w-[180px] flex-col gap-[4px] overflow-y-auto">
-        {employeeAgents.map((agent) => (
-          <DropdownMenuItem
-            key={agent.id}
-            data-active={agent.id === selectedAgentId}
-            onSelect={() => onSelectAgent(agent.id)}
-            className="shrink-0 gap-2 rounded-[14px] cursor-pointer focus:bg-[#F6F6F6] focus:[&_strong]:text-foreground! focus:[&_small]:text-muted-foreground! data-[active=true]:bg-[#F6F6F6] data-[active=true]:[&_strong]:text-foreground!"
-          >
-            <EmployeeAvatar agent={agent} size={28} />
-            <span className="flex min-w-0 flex-col">
-              <strong className="truncate text-[12px] font-medium">
-                {employeeDisplayNameWithCreator(agent)}
-              </strong>
-              <small className="truncate text-[10px] text-muted-foreground">
-                {employeeProfile(agent).roleName}
-              </small>
-            </span>
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function CollapsedSidebar({
-  selected,
-  onNavigate,
-  isAdmin,
-  sidebarAgent,
-  scopeAgents,
-  selectedAgentId,
-  onSelectAgent,
-  onOpenChat,
-  onToggle,
-  modelSetupAttention,
-}: Pick<
-  AppSidebarManagementProps,
-  'selected' | 'onNavigate' | 'isAdmin' | 'sidebarAgent' | 'scopeAgents' | 'selectedAgentId' | 'onSelectAgent' | 'onOpenChat' | 'modelSetupAttention'
-> & { onToggle: () => void }) {
-  const nameLabel = sidebarAgent
-    ? sidebarAgent.is_overall
-      ? '未选择'
-      : employeeDisplayNameWithCreator(sidebarAgent)
-    : '未选择';
-  const primaryItems = primaryNavItems(isAdmin);
-
-  return (
-    <div className="flex h-full w-(--sidebar-width-icon) shrink-0 flex-col items-center gap-[32px] px-[16px] py-[10px]">
-      <div className="flex w-full flex-col items-center gap-[10px]">
-        <AboutProduct markOnly />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={onToggle}
-              aria-label="展开边栏"
-              className="flex size-[16px] items-center justify-center text-sidebar-foreground transition-colors hover:text-sidebar-accent-foreground"
-            >
-              <IconHeaderCollapse className="size-[16px]! -rotate-90" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right" align="center">
-            展开边栏
-          </TooltipContent>
-        </Tooltip>
-      </div>
-
-      <div className="flex w-full flex-col items-center gap-[12px]">
-        {primaryItems.map((item) => (
-          <CollapsedNavButton
-            key={item.route}
-            item={item}
-            selected={selected}
-            onNavigate={onNavigate}
-            radius={10}
-            iconSize={16}
-            attention={modelSetupAttention && item.route === EnterpriseRoute.Models}
-          />
-        ))}
-        <div className="h-px w-full bg-sidebar-border" />
-      </div>
-
-      <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-between">
-        <div className="flex w-[38px] flex-col items-center gap-[8px] rounded-[10px] border-[0.5px] border-[#e3e7f1] bg-white px-[2px] pt-[6px] pb-[8px]">
-          <CollapsedAgentSwitcher
-            sidebarAgent={sidebarAgent}
-            scopeAgents={scopeAgents}
-            selectedAgentId={selectedAgentId}
-            onSelectAgent={onSelectAgent}
-            nameLabel={nameLabel}
-          />
-
-          <div className="h-px w-[28px] bg-sidebar-border" />
-
-          <div className="flex flex-col items-center gap-[4px]">
-            <CollapsedGroupLabel>资料</CollapsedGroupLabel>
-            {PROFILE_NAV.map((item) => (
-              <CollapsedNavButton
-                key={item.route}
-                item={item}
-                selected={selected}
-                onNavigate={onNavigate}
-                radius={10}
-                iconSize={14}
-              />
-            ))}
-
-            <CollapsedGroupLabel>能力</CollapsedGroupLabel>
-            {CAPABILITY_NAV.map((item) => (
-              <CollapsedNavButton
-                key={item.route}
-                item={item}
-                selected={selected}
-                onNavigate={onNavigate}
-                radius={10}
-                iconSize={14}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="flex items-center justify-center pb-[20px]">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={onOpenChat}
-                aria-label="切换到对话端"
-                className="flex size-[32px] shrink-0 items-center justify-center rounded-[10px] border-[0.5px] border-[#E3E7F1] bg-[#F6F6F6] text-sidebar-accent-foreground transition-opacity hover:opacity-70"
-              >
-                <IconChat className="size-[16px]!" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right" align="center">
-              切换到对话端
-            </TooltipContent>
-          </Tooltip>
-        </div>
-        <AppHeader accountOnly modelSetupAttention={modelSetupAttention} onNavigate={onNavigate} onLogout={() => { clearEnterpriseAuthSession(); window.location.reload(); }} />
-      </div>
-    </div>
-  );
-}
-
-function ManagementSidebar({
-  selected,
-  onNavigate,
-  isAdmin,
-  sidebarAgent,
-  scopeAgents,
-  selectedAgentId,
-  onSelectAgent,
-  onOpenChat,
-  modelSetupAttention,
-}: AppSidebarManagementProps) {
-  const { toggleSidebar, state } = useSidebar();
-  const brandCollapsed = useMemo(() => state === 'collapsed', [state]);
-  const primaryItems = useMemo(() => primaryNavItems(isAdmin), [isAdmin]);
-
-  if (brandCollapsed) {
-    return (
-      <Sidebar collapsible="icon" className={SIDEBAR_SHELL_CLASS}>
-        <CollapsedSidebar
-          selected={selected}
-          onNavigate={onNavigate}
-          isAdmin={isAdmin}
-          sidebarAgent={sidebarAgent}
-          scopeAgents={scopeAgents}
-          selectedAgentId={selectedAgentId}
-          onSelectAgent={onSelectAgent}
-          onOpenChat={onOpenChat}
-          onToggle={toggleSidebar}
-          modelSetupAttention={modelSetupAttention}
-        />
-      </Sidebar>
-    );
-  }
-
-  return (
-    <Sidebar collapsible="icon" className={SIDEBAR_SHELL_CLASS}>
-      <div className="flex h-full w-(--sidebar-width) shrink-0 flex-col">
-      <SidebarHeader className="gap-[24px] px-[20px] pt-[10px] group-data-[collapsible=icon]:px-[20px]">
-        <div className="flex items-center justify-between">
-          <AboutProduct wordmarkClassName="group-data-[collapsible=icon]:hidden" />
-          {!brandCollapsed && (
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              title="收起边栏"
-              aria-label="收起边栏"
-              className="flex size-[28px] shrink-0 items-center justify-center rounded-[8px] text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            >
-              <IconHeaderCollapse className="size-[14px]! -rotate-90" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-[18px]">
-          <SidebarMenu className="gap-[10px]">
-            {primaryItems.map((item) => (
-              <PrimaryNavButton
-                key={item.route}
-                item={item}
-                selected={selected}
-                onNavigate={onNavigate}
-                attention={modelSetupAttention && item.route === EnterpriseRoute.Models}
-              />
-            ))}
-          </SidebarMenu>
-          <div className="h-px w-full bg-sidebar-border group-data-[collapsible=icon]:hidden" />
-        </div>
-      </SidebarHeader>
-
-      <SidebarContent className="px-[20px] group-data-[collapsible=icon]:px-[20px]">
-        <div
-          className={cn(
-            'mt-[36px] mb-[24px] flex flex-col gap-[8px] rounded-[20px] border-[0.5px] border-[#e3e7f1] bg-sidebar px-[4px] pt-[6px] pb-[8px]',
-            'group-data-[collapsible=icon]:mt-[24px] group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:shadow-none',
-          )}
-        >
-          <AgentSwitcher
-            sidebarAgent={sidebarAgent}
-            scopeAgents={scopeAgents}
-            selectedAgentId={selectedAgentId}
-            onSelectAgent={onSelectAgent}
-          />
-          <div className="mx-[8px] h-px bg-sidebar-border group-data-[collapsible=icon]:hidden" />
-
-          <div className="flex flex-col gap-[2px] px-[10px] group-data-[collapsible=icon]:px-0">
-            <GroupLabel>基本资料</GroupLabel>
-            <SidebarMenu className="gap-[2px]">
-              {PROFILE_NAV.map((item) => (
-                <CardNavButton key={item.route} item={item} selected={selected} onNavigate={onNavigate} />
-              ))}
-            </SidebarMenu>
-
-            <GroupLabel>员工能力</GroupLabel>
-            <SidebarMenu className="gap-[2px]">
-              {CAPABILITY_NAV.map((item) => (
-                <CardNavButton key={item.route} item={item} selected={selected} onNavigate={onNavigate} />
-              ))}
-            </SidebarMenu>
-          </div>
-        </div>
-      </SidebarContent>
-
-      <SidebarFooter className="px-[20px] pb-[20px] group-data-[collapsible=icon]:px-[20px]">
-        <SidebarFooterActions onOpenChat={onOpenChat} />
-        <AppHeader accountOnly modelSetupAttention={modelSetupAttention} onNavigate={onNavigate} onLogout={() => { clearEnterpriseAuthSession(); window.location.reload(); }} />
-      </SidebarFooter>
-      </div>
-    </Sidebar>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Chat variant (Figma node 38:5767) — reuses the sidebar shell + brand chrome
-// while swapping the body for the "员工会话" session list.
-// ---------------------------------------------------------------------------
 
 function sessionAgentFor(session: ChatSession, agents: AgentProfileRead[]): AgentProfileRead | null {
   if (!session.agent_id) return null;
@@ -701,7 +169,10 @@ function ChatSessionFilter({
   sessionFilterOptions,
   onSessionFilterChange,
   collapsed = false,
-}: Pick<AppSidebarChatProps, 'sessionFilter' | 'sessionFilterOptions' | 'onSessionFilterChange'> & {
+}: {
+  sessionFilter: string;
+  sessionFilterOptions: ChatSessionFilterOption[];
+  onSessionFilterChange: (value: string) => void;
   collapsed?: boolean;
 }) {
   const current = sessionFilterOptions.find((option) => option.value === sessionFilter) || sessionFilterOptions[0];
@@ -724,7 +195,7 @@ function ChatSessionFilter({
           <button
             type="button"
             aria-label="筛选会话"
-            className="flex h-[40px] w-full items-center justify-between rounded-[14px] border-[0.5px] border-[#e3e7f1] bg-[#f6f6f6] px-[20px] py-[10px] text-left transition-colors hover:border-[#c9d2e4]"
+            className="flex h-[40px] w-full items-center justify-between rounded-[14px] border-[0.5px] border-[#e3e7f1] bg-[#f6f6f6] min-w-0 px-3 py-2 text-left transition-colors hover:border-[#c9d2e4]"
           >
             <span className="flex min-w-0 items-center gap-[6px]">
               <span className="truncate text-[14px] text-[#464c5e]">{namePart}</span>
@@ -830,7 +301,7 @@ function ChatHandoffButton({
     <button
       type="button"
       onClick={onOpen}
-      className="flex items-center justify-between gap-[12px] rounded-[8px] px-[20px] py-[10px] text-left text-[14px] text-[#858b9c] transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+      className="flex items-center justify-between gap-[12px] rounded-[8px] w-full px-3 py-2 text-left text-[14px] text-[#858b9c] transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     >
       <span className="flex min-w-0 items-center gap-[12px]">
         <IconChatBubble className="size-[16px]! shrink-0" />
@@ -869,8 +340,10 @@ function ChatSessionRow({
     <div
       role="button"
       tabIndex={0}
+      aria-current={active ? 'page' : undefined}
       onClick={() => onOpenSession(session.id)}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           onOpenSession(session.id);
@@ -951,334 +424,67 @@ function ChatSessionSkeletonList({ rows = 5 }: { rows?: number }) {
   );
 }
 
-function ChatFooterActions({ onOpenAdmin }: { onOpenAdmin: () => void }) {
+
+export default function AppSidebar({ chat, admin, attention, onLogout }: {
+  chat: UseChatSession;
+  admin: boolean;
+  attention: boolean;
+  onLogout: () => void;
+}) {
+  const { open, toggleSidebar } = useSidebar();
+  const { visibleSidebarSessions: sessions, sessionAgentFilter, sessionId } = chat;
+  const toggleLabel = open ? '收起边栏' : '展开边栏';
+  function startChat() {
+    const agent = sessionAgentFilter === 'all' ? chat.displayedAgent : chat.agents.find(a => a.id === sessionAgentFilter);
+    if (agent) chat.openDraftForAgent(agent.id);
+    else chat.openGallery();
+  }
   return (
-    <div className="flex items-center justify-center gap-[10px] pb-[20px]">
-      <button
-        type="button"
-        onClick={onOpenAdmin}
-        title="管理端"
-        className="flex h-[40px] w-[130px] items-center justify-center gap-[6px] rounded-[10px] border-[0.5px] border-[#E3E7F1] bg-[#F6F6F6] px-[20px] py-[4px] text-[14px] text-[#858b9c] transition-opacity hover:opacity-70"
-      >
-        <IconViewMasonry className="size-[16px]!" />
-        <span>管理端</span>
-      </button>
-      <button
-        type="button"
-        onClick={onOpenAdmin}
-        title="切换到管理端"
-        aria-label="切换到管理端"
-        className="flex size-[32px] shrink-0 items-center justify-center rounded-[8px] rotate-90 text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-      >
-        <IconToggle className="size-[16px]!" />
-      </button>
-    </div>
-  );
-}
-
-function CollapsedChatSidebar({
-  sessions,
-  sessionsLoading = false,
-  agents,
-  activeSessionId,
-  sessionFilter,
-  onSessionFilterChange,
-  sessionFilterOptions,
-  isSessionUnread,
-  onOpenSession,
-  onNewConversation,
-  onOpenGallery,
-  galleryActive = false,
-  handoffCount = 0,
-  onOpenHandoffs,
-  onOpenAdmin,
-  onToggle,
-}: Pick<
-  AppSidebarChatProps,
-  'sessions' | 'sessionsLoading' | 'agents' | 'activeSessionId' | 'sessionFilter' | 'onSessionFilterChange' | 'sessionFilterOptions' | 'isSessionUnread' | 'onOpenSession' | 'onNewConversation' | 'onOpenGallery' | 'galleryActive' | 'handoffCount' | 'onOpenHandoffs' | 'onOpenAdmin'
-> & { onToggle: () => void }) {
-  return (
-    <div className="flex h-full w-(--sidebar-width-icon) shrink-0 flex-col items-center gap-[32px] px-[20px] py-[10px]">
-      <div className="flex w-full flex-col items-center gap-[10px]">
-        <AboutProduct markOnly />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={onToggle}
-              aria-label="展开边栏"
-              className="flex size-[16px] items-center justify-center text-sidebar-foreground transition-colors hover:text-sidebar-accent-foreground"
-            >
-              <IconHeaderCollapse className="size-[16px]! -rotate-90" />
+    <Sidebar collapsible="icon" className="overflow-hidden border-r border-sidebar-border bg-sidebar">
+      <SidebarHeader className={cn('flex items-center px-4 py-3', open ? 'flex-row justify-between' : 'flex-col')}>
+        <AboutProduct markOnly={!open} />
+        <button type="button" title={toggleLabel} aria-label={toggleLabel} onClick={toggleSidebar}
+          className="grid size-7 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">
+          {open ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+        </button>
+      </SidebarHeader>
+      <SidebarContent className="block! overflow-y-auto! px-3 [@media(min-height:740px)]:flex!">
+        <WorkspaceLinks admin={admin} compact={!open} />
+        <ChatHandoffButton count={chat.handoffs.length} onOpen={chat.openHandoffInbox} collapsed={!open} />
+        <div className="mt-1 flex min-h-0 flex-col gap-2 border-t border-sidebar-border py-3">
+          <div className={cn('flex items-center gap-1', !open && 'flex-col')}>
+            <ChatSessionFilter collapsed={!open} sessionFilter={sessionAgentFilter}
+              sessionFilterOptions={chat.sessionFilterOptions} onSessionFilterChange={chat.setSessionAgentFilter} />
+            <button type="button" aria-label="新建对话" title="新建对话" onClick={startChat}
+              className="grid size-8 shrink-0 place-items-center rounded-lg text-teal-700 hover:bg-teal-50">
+              <SquarePen size={16} />
             </button>
-          </TooltipTrigger>
-          <TooltipContent side="right" align="center">
-            展开边栏
-          </TooltipContent>
-        </Tooltip>
-      </div>
-
-      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto">
-        <WorkspaceLinks compact />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={onOpenGallery}
-              aria-label="数字员工广场"
-              aria-current={galleryActive ? 'page' : undefined}
-              className={cn(
-                'flex h-[32px] w-full items-center justify-center rounded-[8px] transition-colors',
-                galleryActive
-                  ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                  : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-              )}
-            >
-              <IconGlobe className="size-[16px]!" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right" align="center">
-            数字员工广场
-          </TooltipContent>
-        </Tooltip>
-
-        <ChatHandoffButton count={handoffCount} onOpen={onOpenHandoffs} collapsed />
-
-        <div className="h-px w-full bg-sidebar-border" />
-
-        <ChatSessionFilter
-          collapsed
-          sessionFilter={sessionFilter}
-          sessionFilterOptions={sessionFilterOptions}
-          onSessionFilterChange={onSessionFilterChange}
-        />
-
-        {onNewConversation && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={onNewConversation}
-                aria-label="新建对话"
-                className="flex h-[32px] w-full items-center justify-center rounded-[8px] bg-[#18181a] text-white transition-colors hover:bg-[#303030]"
-              >
-                <IconAdd className="size-[16px]!" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right" align="center">
-              新建对话
-            </TooltipContent>
-          </Tooltip>
-        )}
-
-        <span className="text-[10px] leading-none text-[#464c5e]">会话</span>
-
-        <div className="no-scrollbar mx-[-8px] flex min-h-0 w-[calc(100%+16px)] flex-1 flex-col items-center gap-[10px] overflow-y-auto py-[2px]">
-          {sessionsLoading
-            ? Array.from({ length: 5 }).map((_, index) => (
-                <span key={index} className="size-[36px] shrink-0 animate-pulse rounded-[10px] bg-[#eef0f4]" />
-              ))
-            : sessions.map((session) => {
-                const agent = sessionAgentFor(session, agents);
-                const active = session.id === activeSessionId;
-                const unread = isSessionUnread(session);
+          </div>
+          <div className="grid gap-1 [@media(min-height:740px)]:overflow-y-auto">
+            {chat.sessionsLoading ? (open && <ChatSessionSkeletonList />) : sessions.length === 0
+              ? open && <span className="py-3 text-center text-xs text-slate-500">暂无历史会话</span>
+              : sessions.map(session => {
+                const agent = sessionAgentFor(session, chat.agents);
+                const active = session.id === sessionId;
+                const unread = sessionHasUnreadReply(session, chat.sessionReadTimes, sessionId);
                 const title = sessionTitleFor(session, agent);
-                return (
-                  <Tooltip key={session.id}>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => onOpenSession(session.id)}
-                        aria-label={title}
-                        className={cn(
-                          'relative flex shrink-0 items-center justify-center overflow-hidden transition-shadow',
-                          active
-                            ? 'size-[44px] rounded-[14px] border-[0.5px] border-[#464c5e] bg-white shadow-[0px_0px_5px_rgba(0,0,0,0.1)]'
-                            : 'size-[36px] rounded-[10px] bg-[#D8D8D8] text-[#464c5e]',
-                        )}
-                      >
-                        {agent ? (
-                          <EmployeeAvatar agent={agent} size={active ? 34 : 36} radius={10} />
-                        ) : (
-                          <IconChatBubble className="size-[18px]!" />
-                        )}
-                        {unread && (
-                          <span className="absolute right-[2px] top-[2px] size-[7px] rounded-full bg-[#f5483b] ring-[1.5px] ring-white" aria-label="未读回复" />
-                        )}
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="right" align="center">
-                      {title}
-                    </TooltipContent>
-                  </Tooltip>
+                return open ? (
+                  <ChatSessionRow key={session.id} session={session} agent={agent} active={active} unread={unread}
+                    onOpenSession={chat.openSession} onRenameSession={chat.openRename} onDeleteSession={chat.requestDelete} />
+                ) : (
+                  <button type="button" key={session.id} title={title} aria-current={active ? 'page' : undefined} aria-label={title} onClick={() => chat.openSession(session.id)}
+                    className={cn('relative mx-auto grid size-10 place-items-center rounded-lg hover:bg-slate-100', active && 'bg-teal-50 ring-1 ring-teal-600')}>
+                    {agent ? <EmployeeAvatar agent={agent} size={30} /> : <IconChatBubble className="size-4" />}
+                    {unread && <span className="absolute right-0 top-0 size-2 rounded-full bg-red-500" />}
+                  </button>
                 );
               })}
+          </div>
         </div>
-      </div>
-
-      <div className="flex items-center justify-center pb-[20px]">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              aria-label="切换到管理端"
-              className="flex size-[32px] shrink-0 items-center justify-center rounded-[10px] border-[0.5px] border-[#E3E7F1] bg-[#F6F6F6] text-[#858b9c] transition-opacity hover:opacity-70"
-            >
-              <IconViewMasonry className="size-[16px]!" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right" align="center">
-            切换到管理端
-          </TooltipContent>
-        </Tooltip>
-      </div>
-    </div>
-  );
-}
-
-function ChatSidebarVariant({
-  sessions,
-  sessionsLoading = false,
-  agents,
-  activeSessionId,
-  sessionFilter,
-  onSessionFilterChange,
-  sessionFilterOptions,
-  isSessionUnread,
-  onOpenSession,
-  onNewConversation,
-  onOpenGallery,
-  galleryActive = false,
-  handoffCount = 0,
-  onOpenHandoffs,
-  onRenameSession,
-  onDeleteSession,
-  onOpenAdmin,
-}: AppSidebarChatProps) {
-  const { toggleSidebar, state } = useSidebar();
-  const collapsed = state === 'collapsed';
-  const showSkeleton = sessionsLoading && sessions.length === 0;
-
-  if (collapsed) {
-    return (
-      <Sidebar collapsible="icon" className={SIDEBAR_SHELL_CLASS}>
-        <CollapsedChatSidebar
-          sessions={sessions}
-          sessionsLoading={showSkeleton}
-          agents={agents}
-          activeSessionId={activeSessionId}
-          sessionFilter={sessionFilter}
-          onSessionFilterChange={onSessionFilterChange}
-          sessionFilterOptions={sessionFilterOptions}
-          isSessionUnread={isSessionUnread}
-          onOpenSession={onOpenSession}
-          onNewConversation={onNewConversation}
-          onOpenGallery={onOpenGallery}
-          galleryActive={galleryActive}
-          handoffCount={handoffCount}
-          onOpenHandoffs={onOpenHandoffs}
-          onOpenAdmin={onOpenAdmin}
-          onToggle={toggleSidebar}
-        />
-      </Sidebar>
-    );
-  }
-
-  return (
-    <Sidebar collapsible="icon" className={SIDEBAR_SHELL_CLASS}>
-      <div className="flex h-full w-(--sidebar-width) shrink-0 flex-col">
-        <SidebarHeader className="gap-3 overflow-y-auto max-h-[65vh] px-[20px] pt-[10px]">
-          <div className="flex items-center justify-between">
-            <AboutProduct />
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              title="收起边栏"
-              aria-label="收起边栏"
-              className="flex size-[28px] shrink-0 items-center justify-center rounded-[8px] text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            >
-              <IconHeaderCollapse className="size-[14px]! -rotate-90" />
-            </button>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <WorkspaceLinks />
-            <button
-              type="button"
-              onClick={onOpenGallery}
-              aria-current={galleryActive ? 'page' : undefined}
-              className={cn(
-                'flex items-center gap-[12px] rounded-[8px] px-[20px] py-[10px] text-left text-[14px] transition-colors',
-                galleryActive
-                  ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                  : 'text-[#858b9c] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-              )}
-            >
-              <IconGlobe className="size-[16px]! shrink-0" />
-              <span className="truncate">数字员工广场</span>
-            </button>
-            <ChatHandoffButton count={handoffCount} onOpen={onOpenHandoffs} />
-            <div className="h-px w-full bg-sidebar-border" />
-            <ChatSessionFilter
-              sessionFilter={sessionFilter}
-              sessionFilterOptions={sessionFilterOptions}
-              onSessionFilterChange={onSessionFilterChange}
-            />
-            {onNewConversation && (
-              <button
-                type="button"
-                onClick={onNewConversation}
-                className="flex h-[40px] w-full items-center justify-center gap-[8px] rounded-[10px] bg-[#18181a] px-[16px] text-[14px] font-medium text-white transition-colors hover:bg-[#303030]"
-              >
-                <IconAdd className="size-[16px]! shrink-0" />
-                <span>新建对话</span>
-              </button>
-            )}
-            <span className="text-[12px] leading-none text-[#858b9c]">员工会话</span>
-          </div>
-        </SidebarHeader>
-
-        <SidebarContent className="px-[20px]">
-          <div className="flex flex-col gap-[2px] pb-[10px]">
-            {showSkeleton ? (
-              <ChatSessionSkeletonList />
-            ) : sessions.length === 0 ? (
-              <div className="flex flex-col items-center gap-[8px] py-[28px] text-center text-[12px] text-[#a2a8b8]">
-                <ProductIcon name="inbox" size={22} />
-                <span>暂无历史会话</span>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-[2px]">
-                {sessions.map((session) => (
-                  <ChatSessionRow
-                    key={session.id}
-                    session={session}
-                    agent={sessionAgentFor(session, agents)}
-                    active={session.id === activeSessionId}
-                    unread={isSessionUnread(session)}
-                    onOpenSession={onOpenSession}
-                    onRenameSession={onRenameSession}
-                    onDeleteSession={onDeleteSession}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </SidebarContent>
-
-        <SidebarFooter className="px-[20px]">
-          <ChatFooterActions onOpenAdmin={onOpenAdmin} />
-          <AppHeader accountOnly onLogout={() => { clearEnterpriseAuthSession(); window.location.reload(); }} />
-        </SidebarFooter>
-      </div>
+      </SidebarContent>
+      <SidebarFooter className="border-t border-sidebar-border px-3 py-1">
+        <AppHeader accountOnly modelSetupAttention={attention} onNavigate={chat.navigate} onLogout={onLogout} />
+      </SidebarFooter>
     </Sidebar>
   );
-}
-
-export default function AppSidebar(props: AppSidebarProps) {
-  if (props.variant === 'chat') {
-    return <ChatSidebarVariant {...props} />;
-  }
-  return <ManagementSidebar {...props} />;
 }

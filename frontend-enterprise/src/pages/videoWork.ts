@@ -19,14 +19,14 @@ function date(value: unknown) {
 }
 const label = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 150) : "");
 
-export async function videoWork(tenant: string, signal: AbortSignal) {
-  const origin = originFor(await getConnection(tenant));
+export async function videoWork(tenant: string, signal: AbortSignal, ensure = false) {
+  const origin = originFor(await getConnection(tenant, ensure));
   const tasks: WorkItem[] = [],
     results: WorkItem[] = [];
   if (!origin || signal.aborted) return { tasks, results, connected: false };
   async function read(path: string) {
     const response = await fetch(origin + path, {
-      credentials: "omit",
+      credentials: "include",
       redirect: "error",
       referrerPolicy: "no-referrer",
       signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),

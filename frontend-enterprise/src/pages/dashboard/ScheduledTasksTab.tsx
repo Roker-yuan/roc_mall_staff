@@ -189,7 +189,7 @@ export default function ScheduledTasksTab() {
 
   function openChatSession(sessionId?: string) {
     if (!sessionId) return;
-    window.open(`/workspace/chat/${sessionId}`, '_blank', 'noopener,noreferrer');
+    navigate('/workspace/chat/' + encodeURIComponent(sessionId));
   }
 
   const activeRows = rows.filter((item) => item.status === 'active');

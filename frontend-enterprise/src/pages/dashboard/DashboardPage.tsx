@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { ComponentType, ReactNode, SVGProps } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Badge, Button as UiButton, Tabs, TabsList, TabsTrigger, notify } from '@/components/ui';
-import { EnterpriseRoute } from '../../enums/routes';
+import { Badge, Button as UiButton, notify } from '@/components/ui';
+import { draftPath } from '../SessionDrafts';
 import IconChat from '../../assets/icons/chat.svg?react';
 import IconEdit from '../../assets/icons/edit.svg?react';
 import IconAccount from '../../assets/icons/sys-accounts.svg?react';
-import IconProfileFile from '../../assets/icons/profile-file.svg?react';
-import IconProfileAlarm from '../../assets/icons/profile-alarm.svg?react';
-import IconProfileHistory from '../../assets/icons/profile-history.svg?react';
-import IconProfileCalendar from '../../assets/icons/profile-calendar.svg?react';
 import { api, TENANT_ID } from '../../api/client';
 import type { EnterpriseAuthUser } from '../../auth';
 import AppHeader from '../../components/AppHeader';
@@ -299,7 +295,7 @@ export default function DashboardPage({
                 <UiButton
                   variant="outline"
                   className={heroActionButtonClass}
-                  onClick={() => { window.location.href = '/workspace/chat'; }}
+                  onClick={() => navigate(draftPath(selectedAgent.id))}
                 >
                   <IconChat className="size-[14px]" />
                   去对话
@@ -364,7 +360,6 @@ export default function DashboardPage({
           </div>
         )}
       />
-      <EmployeeProfileTabs activeKey={profileTab} />
       {profileTab === 'work' && (
         <WorkRecordTab
           selectedAgent={selectedAgent}
@@ -435,48 +430,6 @@ function MetricTile({ label, value }: { label: string; value: number }) {
 }
 
 type ProfileTabKey = 'work' | 'scheduled' | 'memories' | 'logs';
-
-const PROFILE_TABS: {
-  key: ProfileTabKey;
-  label: string;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
-  route: EnterpriseRoute;
-}[] = [
-  { key: 'work', label: '工作记录', Icon: IconProfileFile, route: EnterpriseRoute.Dashboard },
-  { key: 'scheduled', label: '定时任务', Icon: IconProfileAlarm, route: EnterpriseRoute.ScheduledTasks },
-  { key: 'memories', label: '记忆', Icon: IconProfileHistory, route: EnterpriseRoute.Memories },
-  { key: 'logs', label: '对话日志', Icon: IconProfileCalendar, route: EnterpriseRoute.Feedback },
-];
-
-function EmployeeProfileTabs({ activeKey = 'work' }: { activeKey?: ProfileTabKey }) {
-  const navigate = useNavigate();
-  return (
-    <Tabs
-      value={activeKey}
-      onValueChange={(value) => {
-        const tab = PROFILE_TABS.find((item) => item.key === value);
-        if (tab && value !== activeKey) navigate(tab.route);
-      }}
-      className="flex w-full flex-col items-center"
-    >
-      <TabsList
-        aria-label="个人档案分区"
-        className="h-[35px]! w-[504px] max-w-full gap-2 rounded-none bg-transparent p-0"
-      >
-        {PROFILE_TABS.map(({ key, label, Icon }) => (
-          <TabsTrigger
-            key={key}
-            value={key}
-            className="h-[35px] flex-1 gap-[7px] rounded-t-lg rounded-b-none border-0 text-[14px] font-bold text-[#8b94aa] hover:text-[#202226] data-[state=active]:bg-white data-[state=active]:text-[#202226] data-[state=active]:shadow-[0_-12px_28px_rgba(21,26,38,0.04)] in-data-[theme=dark]:text-[#8f98aa] in-data-[theme=dark]:hover:text-[#f0f2f6] in-data-[theme=dark]:data-[state=active]:bg-[#202126] in-data-[theme=dark]:data-[state=active]:text-[#c5ccd8] in-data-[theme=dark]:data-[state=active]:shadow-none"
-          >
-            <Icon />
-            {label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
-  );
-}
 
 function HeroMetric({ label, value }: { label: string; value: number }) {
   return (

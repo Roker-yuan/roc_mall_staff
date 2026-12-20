@@ -87,37 +87,27 @@ export default function VideoStudio({ tenant }: { tenant: string }) {
     drafts.video = { ...drafts.video, ...changes };
     setDraft(drafts.video);
   }
+  const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     let live = true;
-    let timer: number;
-    async function check(tries: number) {
-      try {
-        const next = await getConnection(tenant);
-        if (!live) return;
-        if (next.state === "offline" && tries > 0) {
-          timer = window.setTimeout(() => void check(tries - 1), 1200);
-        } else connect(next);
-      } catch {
-        if (live) connect({ state: "offline" });
-      }
-    }
     connect({ state: "starting" });
-    void check(attempt < 0 ? 15 : 0);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
+    getConnection(tenant, true)
+      .then(next => { if (live) connect(next); })
+      .catch(() => { if (live) connect({ state: "offline" }); });
+    return () => { live = false; };
   }, [tenant, attempt]);
-  async function launch() {
-    connect({ state: "starting" });
-    try {
-      const next = await getConnection(tenant, true);
-      if (next.state === "starting") retry(-Date.now());
-      else connect(next);
-    } catch {
-      connect({ state: "offline" });
-    }
-  }
+  useEffect(() => {
+    const remember = (event: MessageEvent) => {
+      if (!origin || event.origin !== origin || event.source !== frame.current?.contentWindow) return;
+      const { type, path } = event.data ?? {};
+      if (type === "zheron:video-page" && typeof path === "string" && /^\/[\w/-]+$/.test(path)) {
+        // Save the location without reloading the editor while the user is typing.
+        drafts.video.page = path;
+      }
+    };
+    window.addEventListener("message", remember);
+    return () => window.removeEventListener("message", remember);
+  }, [origin, drafts]);
   async function create() {
     if (
       lock.current ||
@@ -184,8 +174,8 @@ export default function VideoStudio({ tenant }: { tenant: string }) {
         </Button>
         <button
           className={action}
-          title="重新连接"
-          aria-label="重新连接"
+          title="刷新视频库"
+          aria-label="刷新视频库"
           disabled={busy || state.state === "starting"}
           onClick={() => retry(Date.now())}
         >
@@ -203,6 +193,7 @@ export default function VideoStudio({ tenant }: { tenant: string }) {
       <div className="relative min-h-0 flex-1">
         {origin ? (
           <iframe
+            ref={frame}
             key={revision}
             src={origin + draft.page}
             name="zheron-video-editor"
@@ -217,23 +208,25 @@ export default function VideoStudio({ tenant }: { tenant: string }) {
             <Clapperboard className="size-10 text-teal-700" />
             <h2 className="text-xl font-semibold">
               {state.state === "starting"
-                ? "正在连接视频项目库…"
+                ? "正在准备视频工作区…"
                 : state.state === "database_error"
                   ? "视频项目库暂不可用"
-                  : "尚未连接视频项目库"}
+                  : "视频工作区暂不可用"}
             </h2>
             {state.state !== "starting" && (
               <>
                 <p className="text-sm leading-6 text-slate-600">
-                  请在这台电脑上打开 ClipForge
-                  桌面版，确认项目库正常后重新连接。你也可以先在知鹭准备视频文案。
+                  {state.state === "busy"
+                    ? "视频库正在被另一个知鹭实例使用。请关闭重复打开的工作台后重试。"
+                    : state.state === "unavailable"
+                      ? "此版本缺少视频组件，请使用完整版本的知鹭修复安装。"
+                      : state.state === "database_error"
+                        ? "无法读取视频库，请检查磁盘空间和目录权限。原有文件已保留。"
+                        : "暂时无法打开视频库，文案草稿会保留。"}
                 </p>
                 <div className="flex gap-3">
-                  {state.can_launch && (
-                    <Button onClick={() => void launch()}>启动 ClipForge</Button>
-                  )}
                   <Button variant="outline" onClick={() => retry(Date.now())}>
-                    重试连接
+                    重试
                   </Button>
                 </div>
               </>
@@ -256,7 +249,7 @@ export default function VideoStudio({ tenant }: { tenant: string }) {
               </button>
             </div>
             <p className="text-sm leading-6 text-slate-600">
-              按句子拆分旁白，生成可编辑的分镜。创建时只将以下内容写入本机共享项目库，不调用模型、不渲染或发布。
+              按句子拆分旁白，生成可编辑的分镜。创建时只将以下内容写入知鹭视频库，不调用模型、不渲染或发布。
             </p>
             <label className="text-sm font-medium">
               项目名称
@@ -285,7 +278,7 @@ export default function VideoStudio({ tenant }: { tenant: string }) {
               </p>
             )}
             {!origin && (
-              <p className="text-sm text-slate-500">收起后草稿将保留，连接项目库后即可创建。</p>
+              <p className="text-sm text-slate-500">收起后草稿将保留，视频库就绪后即可创建。</p>
             )}
             {draft.project && !busy && (
               <button

@@ -106,6 +106,14 @@ rm -rf packaging/out packaging/build
     --distpath ../packaging/out --workpath ../packaging/build
 )
 rm -rf packaging/out/zheron/runtime
+(
+  cd video-engine
+  export NEXT_TELEMETRY_DISABLED=1
+  if [[ ! -d node_modules/next ]]; then npx --yes pnpm@10.33.0 install --frozen-lockfile; fi
+  npm run build
+  node bundle.cjs "$REPO/packaging/out/zheron/video-engine"
+)
+
 cp -a "$RUNTIME_DL_ROOT/python" packaging/out/zheron/runtime
 
 echo "==> [6/8] Building Debian package"

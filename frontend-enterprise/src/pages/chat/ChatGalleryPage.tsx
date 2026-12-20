@@ -2,22 +2,16 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { EnterpriseRoute } from '@/enums/routes';
 import VideoStudio from '../VideoStudio';
 import Workbench from '../Workbench';
-import { type CSSProperties } from 'react';
 
 import { api, TENANT_ID } from '@/api/client';
-import AppSidebar from '@/components/AppSidebar';
 import { notify } from '@/components/ui/app-toast';
-import { SidebarProvider } from '@/components/ui/sidebar';
 import { getEnterpriseAuthSession, isEnterpriseAdmin } from '@/auth';
 import type { AgentProfileRead } from '@/types';
 
 import EmployeeGalleryPage from '../EmployeeGalleryPage';
-import { sessionHasUnreadReply } from './chatHelpers';
-import { useChatSession } from './useChatSession';
-import ChatDialogs from './components/ChatDialogs';
+import type { UseChatSession } from './useChatSession';
 
-export default function ChatGalleryPage() {
-  const chat = useChatSession();
+export default function ChatGalleryPage({ chat }: { chat: UseChatSession }) {
   const { pathname } = useLocation();
   const gallery = pathname === EnterpriseRoute.Gallery;
   const video = pathname === EnterpriseRoute.Video;
@@ -38,47 +32,13 @@ export default function ChatGalleryPage() {
   }
 
   return (
-    <SidebarProvider
-      open={!chat.sidebarCollapsed}
-      onOpenChange={(open) => {
-        if (open === chat.sidebarCollapsed) chat.toggleSidebar();
-      }}
-      style={
-        {
-          '--sidebar-width': '220px',
-          '--sidebar-width-icon': '72px',
-        } as CSSProperties
-      }
-      className="h-screen min-h-0 bg-[#fcfcfc] text-[#18181a]"
-    >
-      <AppSidebar
-        variant="chat"
-        sessions={chat.visibleSidebarSessions}
-        sessionsLoading={chat.sessionsLoading}
-        agents={chat.agents}
-        activeSessionId={chat.sessionId}
-        sessionFilter={chat.sessionAgentFilter}
-        onSessionFilterChange={chat.setSessionAgentFilter}
-        sessionFilterOptions={chat.sessionFilterOptions}
-        isSessionUnread={(session) => sessionHasUnreadReply(session, chat.sessionReadTimes, chat.sessionId)}
-        onOpenSession={chat.openSession}
-        onOpenGallery={chat.openGallery}
-        galleryActive={gallery}
-        handoffCount={chat.handoffs.length}
-        onOpenHandoffs={chat.openHandoffInbox}
-        onRenameSession={chat.openRename}
-        onDeleteSession={chat.requestDelete}
-        onOpenAdmin={chat.openAdmin}
-      />
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        {video ? <VideoStudio tenant={chat.tenantId} /> : gallery ? <EmployeeGalleryPage
-          currentUser={auth?.user}
-          isAdmin={isAdmin}
-          onStartChat={startGalleryChat}
-          onLogout={chat.logout}
-        /> : <Workbench chat={chat} start={startGalleryChat} />}
-      </main>
-      <ChatDialogs chat={chat} />
-    </SidebarProvider>
+    <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      {video ? <VideoStudio tenant={chat.tenantId} /> : gallery ? <EmployeeGalleryPage
+        currentUser={auth?.user}
+        isAdmin={isAdmin}
+        onStartChat={startGalleryChat}
+        onLogout={chat.logout}
+      /> : <Workbench chat={chat} start={startGalleryChat} />}
+    </main>
   );
 }

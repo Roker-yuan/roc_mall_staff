@@ -1,5 +1,7 @@
+import { useNavigate } from 'react-router-dom';
+import { EnterpriseRoute } from '@/enums/routes';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, CheckCircle2, ExternalLink, FlaskConical, Settings2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ArrowRight, FlaskConical, Settings2 } from 'lucide-react';
 
 import PlanModelSetup from './PlanModelSetup';
 import { api } from '@/api/client';
@@ -62,6 +64,7 @@ export default function ModelSetupDialog({
   onOpenChange,
   onConfigured,
 }: ModelSetupDialogProps) {
+  const navigate = useNavigate();
   const [custom, setCustom] = useState(false);
   const [form, setForm] = useState<ModelSetupForm>(INITIAL_FORM);
   const [savedModelId, setSavedModelId] = useState('');
@@ -285,9 +288,13 @@ export default function ModelSetupDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => window.open('/enterprise/models', '_blank', 'noopener,noreferrer')}
+              disabled={testing}
+              onClick={() => {
+                onOpenChange(false);
+                navigate(EnterpriseRoute.Models);
+              }}
             >
-              <ExternalLink className="size-[15px]" />
+              <ArrowRight className="size-[15px]" />
               打开模型管理
             </Button>
           )}

@@ -72,7 +72,7 @@ const PLATFORM_CONFIGS: PlatformConfig[] = [
   {
     kind: 'agents',
     title: '数字员工广场',
-    subtitle: '已发布到广场，可在对话端直接使用。',
+    subtitle: '已发布到广场，可在对话中直接使用。',
     detail: '选择一个数字员工查看能力、岗位和服务范围。',
     useLabel: '使用此员工',
     metricLabel: '数字员工',
@@ -555,7 +555,7 @@ export default function OpenPlatformPage({
         className="mb-[24px]"
         onLogout={onLogout}
         userName={currentUser?.username}
-        title="开放广场平台"
+        title="资源广场"
       />
       <div className="mx-auto grid w-full grid-cols-1 gap-[12px] sm:grid-cols-2 xl:min-h-0 xl:flex-1 xl:grid-cols-5 xl:grid-rows-1">
         {platformStats.map((platform) => {
